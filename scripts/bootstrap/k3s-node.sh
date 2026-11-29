@@ -65,6 +65,11 @@
 # Env (tests only): BOOTSTRAP_ROOT=<dir> prefixes every host path and skips the root check;
 # BOOTSTRAP_WAIT_SECONDS bounds each wait (default 300); BOOTSTRAP_SLEEP (default 5);
 # BOOTSTRAP_VERSIONS_FILE replaces the pins file (to prove a checksum mismatch is refused).
+# Internal: BOOTSTRAP_PLAN_ONLY=1 marks the operator-side plan of `--ssh … --dry-run` (there is no node to read).
+#
+# THE ENVIRONMENT CHECK IS NOT A PHASE. Before any phase, whatever --phases selects (dry runs included), the
+# node's env label in /etc/rancher/k3s/config.yaml and its marker ConfigMap must be absent or this env; an
+# installed k3s whose env can be read from neither is refused (MARKER_UNREADABLE).
 set -euo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -257,7 +262,7 @@ if [ -n "$SSH_TARGET" ]; then
         "$REMOTE_DIR/secrets/hcloud-token")       LOCAL_ARGS[i]=$HCLOUD_TOKEN_FILE ;;
       esac
     done
-    BOOTSTRAP_ROOT=${BOOTSTRAP_ROOT:-} bash "$0" "${LOCAL_ARGS[@]}"
+    BOOTSTRAP_PLAN_ONLY=1 BOOTSTRAP_ROOT=${BOOTSTRAP_ROOT:-} bash "$0" "${LOCAL_ARGS[@]}"
     exit $?
   fi
   [ -n "$YES" ] || refuse "this changes $SSH_TARGET (firewall, SSH, k3s): run --dry-run first, then add --yes"
@@ -355,12 +360,28 @@ marker_now() { "${KUBECTL[@]}" -n kube-public get configmap sovereign-os-environ
 say "bootstrap env=$ENV_NAME platform=$PLATFORM flavour=$FLAVOUR storage=$STORAGE ingress=$INGRESS_MODE${DRY_RUN:+ (DRY RUN: nothing is changed)}"
 note "phases: $PHASES"
 
+# --- the environment of this node: ALWAYS, whatever --phases says, dry run included ------------
+# Read-only. Every phase changes the node, so none may run on a node of another env. The one exception
+# is the operator-side plan of `--ssh … --dry-run`, which runs on the OPERATOR's machine (no node to read).
+if [ -n "${BOOTSTRAP_PLAN_ONLY:-}" ]; then
+  echo "   [dry-run] check on the node: its env label in /etc/rancher/k3s/config.yaml and its marker are absent or '$ENV_NAME' (another env, or k3s with neither readable, is refused)"
+else
+  cfg=$(cfg_label "$R/etc/rancher/k3s/config.yaml")
+  if k3s_present; then
+    if "${KUBECTL[@]}" get --raw /readyz >/dev/null 2>&1; then api=ok; m=$(marker_now); else api=down; m=''; fi
+    judge_markers "this node" yes "$cfg" "$api" "$m"
+    note "environment: existing k3s (label '${cfg:-none}', API $api, marker '${m:-none}'): this env"
+  else
+    judge_markers "this node" no "$cfg" down ''
+    note "environment: no k3s yet, label '${cfg:-none}': this env"
+  fi
+fi
+
 # --- preflight -------------------------------------------------------------------------------
 if has_phase preflight; then
   say "preflight (read-only)"
   if [ -n "$DRY_RUN" ]; then
     echo "   [dry-run] check: Ubuntu 24.04 on x86_64, run as root"
-    echo "   [dry-run] check: the marker kube-public/sovereign-os-environment is absent or '$ENV_NAME' (another env is refused)"
     [ "$PLATFORM" != dedicated ] || [ -n "$SKIP_RAID_CHECK" ] || echo "   [dry-run] check: /proc/mdstat — every md array is raid1 with all members up, and / is on md"
   else
     ID='' VERSION_ID=''
@@ -371,14 +392,6 @@ if has_phase preflight; then
     note "Ubuntu 24.04, x86_64"
     if [ -r "$R/proc/swaps" ] && [ "$(wc -l < "$R/proc/swaps")" -gt 1 ]; then
       echo "   !!! swap is ON: the kubelet's memory accounting assumes none — install without a swap partition (docs/ops/install-hetzner.md P2)" >&2
-    fi
-    cfg=$(cfg_label "$R/etc/rancher/k3s/config.yaml")
-    if k3s_present; then
-      if "${KUBECTL[@]}" get --raw /readyz >/dev/null 2>&1; then api=ok; m=$(marker_now); else api=down; m=''; fi
-      judge_markers "this node" yes "$cfg" "$api" "$m"
-      note "existing k3s (label '${cfg:-none}', API $api, marker '${m:-none}'): this env"
-    else
-      judge_markers "this node" no "$cfg" down ''
     fi
     if [ "$PLATFORM" = dedicated ]; then
       if [ -n "$SKIP_RAID_CHECK" ]; then

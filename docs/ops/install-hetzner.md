@@ -221,7 +221,7 @@ it is installed. A second run changes nothing. A node that carries another envir
 refused before anything happens (`WRONG_ENV_MARKER`). The environment is read from **two** places:
 the label `sovereign-os/environment=<env>` that the bootstrap writes into
 `/etc/rancher/k3s/config.yaml` (readable while the API server is down), and the marker ConfigMap.
-Either one naming another env refuses. A node that runs k3s but whose env can be read from neither
+Either one naming another env refuses. The check runs before **every** run, whatever `--phases` selects, dry runs included. A node that runs k3s but whose env can be read from neither
 is refused too (`MARKER_UNREADABLE`): an unreachable API server never counts as "no marker". The full
 reference is the header of `scripts/bootstrap/k3s-node.sh`.
 
@@ -485,10 +485,14 @@ before ordering. For comparison, STACKIT dev is about €416 a month
   - the refusal of a wrong marker, locally and over SSH, from the offline config label too (an API that
     is down is never "no marker");
   - the SSH-allowlist lockout check (IPv4 and IPv6) and `--ssh-key`;
+  - the env check running whatever `--phases` selects (a phase subset can never skip it, dry runs included);
   - NodePorts bound to loopback;
   - the RAID checks;
   - the Cloud CCM wiring;
   - secrets only from files and stdin.
+- `scripts/tests/offsite-writers.test.sh`: only the parsed host counts (a Hetzner name in a STACKIT URL's path,
+  look-alike hosts, IP literals and `*.svc.<public>` names are refused), `enabled: "true"` strings count as on,
+  and every OpenSearch S3 client is checked, flat or nested.
 - `scripts/tests/env-guard.test.sh`: the four-env guard; hetzner-prod is never dev; deploy, smoke and
   rollback refusals.
 - `scripts/tests/deploy-capacity-gate.test.sh`, the real `deploy.sh` with a faked cluster:

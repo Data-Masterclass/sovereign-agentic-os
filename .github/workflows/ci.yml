@@ -276,6 +276,7 @@ jobs:
           bash scripts/tests/release.test.sh
           bash scripts/tests/env-guard.test.sh
           bash scripts/tests/k3s-node-bootstrap.test.sh
+          bash scripts/tests/offsite-writers.test.sh
           bash scripts/tests/dev-bootstrap.test.sh
           bash scripts/tests/dev-reseed-lakehouse.test.sh
           bash scripts/tests/opa-strategy.test.sh
@@ -1443,7 +1444,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: shellcheck (bootstrap, env guard, their test)
-        run: shellcheck -x scripts/bootstrap/k3s-node.sh scripts/lib/env-guard.sh scripts/tests/k3s-node-bootstrap.test.sh
+        run: shellcheck -x scripts/bootstrap/k3s-node.sh scripts/lib/env-guard.sh scripts/tests/k3s-node-bootstrap.test.sh scripts/tests/offsite-writers.test.sh
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
