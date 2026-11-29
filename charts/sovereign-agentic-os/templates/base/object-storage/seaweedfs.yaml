@@ -1,57 +1,121 @@
-{{- if .Values.objectStorage.enabled }}
-{{- /*
-  Object storage — local stand-in for STACKIT Object Storage. MinIO (S3) is the
-  local-kind stand-in: reliable S3 (multipart + read-after-write) that Iceberg
-  and Langfuse need. (SeaweedFS, the air-gap/bundled option, proved unreliable
-  for Iceberg writes on kind — multipart + consistency issues.) Service name is
-  kept generic-ish; all consumers point at http://minio:9000.
-  On STACKIT this component is disabled and the real Object Storage endpoint is
-  used. Local-only dev credentials become the MinIO root user.
-*/}}
 {{- $os := .Values.objectStorage }}
+{{- $sw := $os.seaweedfs | default dict }}
+{{- if and $os.enabled $sw.enabled }}
+{{- /*
+  Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+  SPDX-License-Identifier: Apache-2.0
+
+  SeaweedFS (Apache-2.0), the replacement for the bundled MinIO (AGPL-3.0). Design:
+  docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md (owner decisions 2026-11-29, §11).
+
+  PHASE 2 = a SIDE-BY-SIDE TRIAL. Its own Deployment `seaweedfs`, PVC `seaweedfs-data` and Service
+  `object-store`, with the selector label component=seaweedfs, so the `minio` Service (component=
+  object-storage, minio.yaml) can never select this pod. No consumer points at it: the only callers are
+  Polaris (STS for the TRIAL catalog only) and the trial test Job (seaweedfs-trial.yaml). Rollback = set
+  objectStorage.seaweedfs.enabled=false; everything here, including the PVC, goes away and MinIO is untouched.
+
+  Upstream as documented, nothing re-implemented:
+    - one pod, `weed server -filer -s3` (master + volume + filer + S3 gateway in one process, the upstream
+      all-in-one mode), started directly (the image entrypoint would add its own -dir/-volume.max flags);
+      GODEBUG=fips140=on is what that entrypoint sets, so it is set here too;
+    - the image is the open-source chrislusf/seaweedfs, pinned by digest; the enterprise image fails the render;
+    - internal ports (master 9333, volume 8080, filer 8888 and their gRPC +10000) bind to 127.0.0.1, only
+      the S3 port (and its gRPC twin, which the S3 gateway binds with it) listen on the pod IP, and the
+      NetworkPolicy (platform-ingress-policies.yaml, seaweedfs-allow-callers) admits only :9000;
+    - identities, STS and roles from ONE IAM config file (-s3.config and -s3.iam.config, the same file, as
+      upstream's Polaris test does), held in a Secret, never inlined in values;
+    - volume growth lowered with SeaweedFS's documented env override of master.toml
+      ([master.volume_growth] copy_1 -> WEED_MASTER_VOLUME_GROWTH_COPY_1), volume size from
+      -master.volumeSizeLimitMB, vacuum on the master's own schedule (-master.vacuumIntervalSeconds,
+      -master.garbageThreshold);
+    - memory bounded by SeaweedFS's own concurrency limits plus GOMEMLIMIT (Go runtime), sizes measured
+      under a cgroup limit (values.yaml, objectStorage.seaweedfs.resources);
+    - Velero pre-backup hook: `weed shell` fs.meta.save writes a consistent filer-metadata dump onto the PVC
+      before Velero copies it (spec §5); restore = fs.meta.load. The trial pod carries it so the drill can
+      be rehearsed on dev.
+*/}}
+{{- if contains "seaweedfs-enterprise" ($sw.image.repository | default "") }}
+{{- fail "objectStorage.seaweedfs.image.repository: the SeaweedFS ENTERPRISE image is a commercial edition and is never allowed (licenses/policy.json); use the open-source chrislusf/seaweedfs" }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" ($sw.image.digest | default "")) }}
+{{- fail "objectStorage.seaweedfs.image.digest must pin a sha256 digest" }}
+{{- end }}
+{{- $cfgName := $sw.configSecretName | default "seaweedfs-s3-config" }}
+{{- $tr := $sw.trial | default dict }}
 {{- if eq .Values.global.profile "local" }}
-{{- if not (include "soa.eso.owned" (list $ $os.secretName)) }}
+{{- if not (include "soa.eso.owned" (list $ $cfgName)) }}
+{{- /* The STS signing key: an explicit value, else the one already stored (kept across upgrades through
+       `lookup`, the service-bearer-token pattern), else a new random key on first install. Base64, as
+       SeaweedFS's sts.signingKey expects. Under `helm template` lookup is empty: the render shows a fresh key. */}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $cfgName }}
+{{- $current := "" }}
+{{- if and $existing $existing.data (hasKey $existing.data "sts-signing-key") }}{{- $current = index $existing.data "sts-signing-key" | b64dec }}{{- end }}
+{{- $signingKey := ($sw.sts).signingKey | default $current | default (randAlphaNum 48 | b64enc) }}
+{{- $osArn := "arn:aws:iam::000000000000:user/agentic-os" }}
+{{- $trust := dict "Version" "2012-10-17" "Statement" (list (dict "Effect" "Allow" "Principal" (dict "AWS" $osArn) "Action" "sts:AssumeRole")) }}
+{{- $roles := list (dict "roleName" "polaris-lakehouse" "roleArn" "arn:aws:iam::000000000000:role/polaris-lakehouse" "trustPolicy" $trust "attachedPolicies" (list "lakehouse-rw")) }}
+{{- $policies := list (dict "name" "lakehouse-rw" "document" (dict "Version" "2012-10-17" "Statement" (list (dict "Effect" "Allow" "Action" "s3:*" "Resource" (list "arn:aws:s3:::lakehouse" "arn:aws:s3:::lakehouse/*"))))) }}
+{{- if $tr.enabled }}
+{{- $roles = append $roles (dict "roleName" "seaweedfs-trial" "roleArn" "arn:aws:iam::000000000000:role/seaweedfs-trial" "trustPolicy" $trust "attachedPolicies" (list "seaweedfs-trial-rw")) }}
+{{- $policies = append $policies (dict "name" "seaweedfs-trial-rw" "document" (dict "Version" "2012-10-17" "Statement" (list (dict "Effect" "Allow" "Action" "s3:*" "Resource" (list (printf "arn:aws:s3:::%s" $tr.bucket) (printf "arn:aws:s3:::%s/*" $tr.bucket)))))) }}
+{{- end }}
+{{- $iam := dict
+      "identities" (list (dict "name" "agentic-os" "credentials" (list (dict "accessKey" $os.local.accessKey "secretKey" $os.local.secretKey)) "actions" (list "Admin" "Read" "Write" "List" "Tagging")))
+      "sts" (dict "tokenDuration" ($sw.sts).tokenDuration "maxSessionLength" ($sw.sts).maxSessionLength "issuer" "seaweedfs-sts" "signingKey" $signingKey)
+      "roles" $roles
+      "policies" $policies }}
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ $os.secretName }}
+  name: {{ $cfgName }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "soa.labels" . | nindent 4 }}
-    {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 4 }}
-  {{- with include "soa.eso.keep" (list $ $os.secretName) }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 4 }}
+  {{- with include "soa.eso.keep" (list $ $cfgName) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 type: Opaque
 stringData:
-  AWS_ACCESS_KEY_ID: {{ $os.local.accessKey | quote }}
-  AWS_SECRET_ACCESS_KEY: {{ $os.local.secretKey | quote }}
-{{- end }}
+  # The SeaweedFS IAM config (identities + sts + roles + policies). The identity is the SAME key pair as
+  # objectStorage.secretName (parity: Polaris's server credentials can call STS here unchanged); the trust
+  # policy admits only that identity's ARN, not "*" as upstream's test does.
+  s3.json: {{ $iam | toPrettyJson | quote }}
+  sts-signing-key: {{ $signingKey | quote }}
 ---
+{{- end }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: minio
+  name: seaweedfs
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "soa.labels" . | nindent 4 }}
-    {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 4 }}
 spec:
   replicas: 1
   strategy:
-    type: Recreate
+    type: Recreate   # one RWO volume; the old pod must release it first
   selector:
     matchLabels:
-      {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 6 }}
+      {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 6 }}
   template:
     metadata:
       labels:
         {{- include "soa.labels" . | nindent 8 }}
-        {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 8 }}
+        {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 8 }}
+      annotations:
+        # A changed IAM config (rotation, a role added) restarts the pod: SeaweedFS reads the file at start.
+        checksum/iam: {{ printf "%s-%s-%s" (toJson $sw.sts) (toJson $tr) (toJson $os.local) | sha256sum }}
+        # Velero pre-backup hook (spec §5): a consistent filer-metadata dump on the PVC before the copy.
+        pre.hook.backup.velero.io/container: seaweedfs
+        pre.hook.backup.velero.io/command: '["/bin/sh","-c","mkdir -p /data/meta-backup && echo \"fs.meta.save -o /data/meta-backup/filer.meta /\" | weed shell -master=127.0.0.1:9333 -filer=127.0.0.1:8888"]'
+        pre.hook.backup.velero.io/timeout: 120s
     spec:
-      {{- include "soa.priorityClassName" (dict "ctx" . "tier" "infra") | nindent 6 }}
+      {{- include "soa.priorityClassName" (dict "ctx" . "tier" ($sw.priorityTier | default "app")) | nindent 6 }}
+      automountServiceAccountToken: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -59,74 +123,114 @@ spec:
       securityContext:
         {{- include "soa.podSecurityContext" . | nindent 8 }}
         runAsUser: 1000
+        runAsGroup: 1000
         fsGroup: 1000
       containers:
-        - name: minio
-          image: "{{ $os.image.repository }}@{{ $os.image.digest }}"
+        - name: seaweedfs
+          image: "{{ $sw.image.repository }}:{{ $sw.image.tag }}@{{ $sw.image.digest }}"
           imagePullPolicy: {{ .Values.global.imagePullPolicy }}
           securityContext:
             {{- include "soa.containerSecurityContext" . | nindent 12 }}
-          args: ["server", "/data", "--console-address", ":9001"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          command: ["/usr/bin/weed"]
+          args:
+            - -logtostderr=true
+            - server
+            - -dir=/data
+            - -ip=127.0.0.1
+            - -ip.bind=127.0.0.1
+            - -master.volumeSizeLimitMB={{ $sw.volumeSizeLimitMB }}
+            - -master.volumePreallocate=false
+            - -master.garbageThreshold={{ $sw.vacuum.garbageThreshold }}
+            - -master.vacuumIntervalSeconds={{ $sw.vacuum.intervalSeconds }}
+            - -master.telemetry=false
+            - -volume.max=0
+            - -volume.index=leveldb
+            - -volume.concurrentUploadLimitMB={{ $sw.limits.volumeUploadMB }}
+            - -volume.concurrentDownloadLimitMB={{ $sw.limits.volumeDownloadMB }}
+            - -filer
+            - -filer.disableDirListing
+            - -filer.concurrentUploadLimitMB={{ $sw.limits.filerUploadMB }}
+            - -s3
+            - -s3.port=9000
+            - -s3.ip.bind=0.0.0.0
+            - -s3.port.iceberg=0
+            - -s3.port.lance=0
+            - -s3.config=/etc/seaweedfs-iam/s3.json
+            - -s3.iam.config=/etc/seaweedfs-iam/s3.json
+            - -s3.autoCreateBucket=false
+            - -s3.concurrentUploadLimitMB={{ $sw.limits.s3UploadMB }}
+            - -s3.concurrentFileUploadLimit={{ $sw.limits.s3FileUploads }}
+            - -s3.readerCacheSizeMB={{ $sw.limits.s3ReaderCacheMB }}
           env:
-            - name: MINIO_ROOT_USER
-              valueFrom: { secretKeyRef: { name: {{ $os.secretName }}, key: AWS_ACCESS_KEY_ID } }
-            - name: MINIO_ROOT_PASSWORD
-              valueFrom: { secretKeyRef: { name: {{ $os.secretName }}, key: AWS_SECRET_ACCESS_KEY } }
+            - { name: GODEBUG, value: "fips140=on" }
+            - { name: WEED_MASTER_VOLUME_GROWTH_COPY_1, value: {{ $sw.volumeGrowthCopy1 | quote }} }
+            {{- with $sw.goMemLimit }}
+            - { name: GOMEMLIMIT, value: {{ . | quote }} }
+            {{- end }}
           ports:
             - { name: s3, containerPort: 9000 }
-            - { name: console, containerPort: 9001 }
           readinessProbe:
-            httpGet: { path: /minio/health/ready, port: s3 }
+            httpGet: { path: /healthz, port: s3 }
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
-            httpGet: { path: /minio/health/live, port: s3 }
-            initialDelaySeconds: 15
+            httpGet: { path: /healthz, port: s3 }
+            initialDelaySeconds: 20
             periodSeconds: 20
+            failureThreshold: 6
           resources:
-            {{- toYaml $os.resources | nindent 12 }}
+            {{- toYaml $sw.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: iam, mountPath: /etc/seaweedfs-iam, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: data
-        {{- if $os.persistence.enabled }}
-          # Durable Iceberg data files. RWO PVC — safe with the Recreate strategy
-          # above (the old pod is torn down before the new one binds the volume).
+        {{- if ($sw.persistence).enabled }}
           persistentVolumeClaim:
-            claimName: minio-data
+            claimName: seaweedfs-data
         {{- else }}
           emptyDir: {}
         {{- end }}
-{{- if $os.persistence.enabled }}
+        - name: iam
+          secret:
+            secretName: {{ $cfgName }}
+            items: [{ key: s3.json, path: s3.json }]
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+{{- if ($sw.persistence).enabled }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: minio-data
+  name: seaweedfs-data
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "soa.labels" . | nindent 4 }}
-    {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 4 }}
 spec:
   accessModes: ["ReadWriteOnce"]
   {{- include "soa.storageClass" . | nindent 2 }}
   resources:
     requests:
-      storage: {{ $os.persistence.size | quote }}
+      storage: {{ $sw.persistence.size | quote }}
 {{- end }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: minio
+  # The generic name from the spec (§6.1 P0). The `minio` Service stays on MinIO until the cutover, and then
+  # stays as a permanent documented alias (owner decision 3, 2026-11-29).
+  name: object-store
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "soa.labels" . | nindent 4 }}
-    {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 4 }}
 spec:
   selector:
-    {{- include "soa.selectorLabels" (dict "ctx" . "component" "object-storage") | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 4 }}
   ports:
     - { name: s3, port: 9000, targetPort: s3 }
-    - { name: console, port: 9001, targetPort: console }
 {{- end }}

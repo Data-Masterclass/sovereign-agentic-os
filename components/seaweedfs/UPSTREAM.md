@@ -13,3 +13,10 @@ Upstream, unmodified. Nothing in this folder is ours — see the rule in `compon
 production, SeaweedFS for dev/CI). Today it backs the kind acceptance harness
 (`tests/e2e/kind/manifests/seaweedfs.yaml`, `weed server -s3` with the documented identity file);
 the chart still bundles MinIO until WP-46. The pin lives in `tests/e2e/kind/versions.env`.
+
+**MinIO -> SeaweedFS (2026-11-29):** SeaweedFS replaces the bundled MinIO (AGPL-3.0). Design and owner decisions:
+`docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md`. The chart now carries it as a side-by-side
+trial, off by default (`templates/base/object-storage/seaweedfs.yaml`, `objectStorage.seaweedfs` in `values.yaml`,
+same digest as above), with the S3 conformance suite in CI (`tests/object-store/run-conformance.sh`). Only the
+open-source image is allowed, never `chrislusf/seaweedfs-enterprise`. The 17 MPL-2.0 Go modules inside its `weed`
+binary are under the owner exception of 2026-11-29 (`THIRD-PARTY-LICENSES.md`).

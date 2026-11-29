@@ -1,6 +1,7 @@
 # MinIO → SeaweedFS ("MinIO B") — design and migration plan
 
-- **Status:** Phase 1 (research + design). No implementation in this PR. Owner-approved direction ("MinIO B").
+- **Status:** Phase 1 (research + design) done; owner approved going ahead on 2026-11-29 (decisions in §11).
+  Phase 2 (side-by-side dev trial, nothing switches over) in progress: §12.
 - **Date:** 2026-11-27
 - **Scope:** replace the bundled MinIO (AGPL-3.0, forbidden by `licenses/policy.json`) with SeaweedFS
   (Apache-2.0) on dev and prod. Dev first. Prod only after the owner has tested dev and says go.
@@ -139,8 +140,12 @@ One file (upstream allows the same file for both flags, as the Polaris test does
 - `policies`: that one policy.
 
 The file holds secrets (secret key, STS signing key). It is rendered **only as a Secret** and never
-inlined in values. Locally, the chart creates it from the documented local pair. On dev and prod it
-comes from **External Secrets** (STACKIT Secrets Manager), templated with ESO's `target.template`.
+inlined in values. On the `local` chart profile, which dev and prod use today (the chart renders its own
+Secrets from the private overlay), the chart creates it from `objectStorage.local`'s key pair, the same
+values `object-storage-credentials` is rendered from; the STS signing key is kept across upgrades with
+`lookup` (the `service-bearer-token` pattern) or generated once. Where External Secrets owns the
+platform Secrets, it comes from **External Secrets** (STACKIT Secrets Manager), templated with ESO's `target.template`
+(catalog entry `seaweedfs-s3-config`).
 That is the same mechanism and the same `soa.eso.owned` / `soa.eso.keep` helpers the chart uses
 today. The signing key is a new Secrets Manager entry per environment (dev and prod separately, no
 sharing).
@@ -188,7 +193,12 @@ Proposed starting values, measured and adjusted on dev:
 
 ### 3.5 Resources
 
-Our scale: one tenant, ≤ 20 Gi, low request rate. Expected: idle about 100–200 Mi RSS. Volume
+Our scale: one tenant, ≤ 20 Gi, low request rate. **Measured 2026-11-29** (the pinned image started with the
+chart's rendered arguments under a Linux cgroup memory limit, read-only root, uid 1000): idle about 58 MiB; the
+S3 conformance suite passes at 160Mi; a 300 MiB multipart upload (16 MiB parts) is OOM-killed at 160Mi (even with
+2 parallel parts) and at 192Mi (8 parts), and passes at 256Mi with 8 parts (cgroup peak ~257 MiB including page
+cache, ~70 MiB anonymous afterwards). SeaweedFS's own concurrency limits (`-s3/-filer/-volume.concurrent*`) and
+`GOMEMLIMIT` are set (§12). The original estimate was: idle about 100–200 Mi RSS. Volume
 needle index in memory is small at our object count; use `-volume.index=leveldb` to keep it on
 disk. Start with the same budget MinIO has (prod req 100m/512Mi, lim 1/1536Mi; dev lim 512Mi), then
 set from `kubectl top` on dev after a week. The capacity gate (`scripts/check-capacity.mjs`,
@@ -488,11 +498,69 @@ that vanish.
 | Dev rehearsal (full P0–P3 + rollback drill) + independent verifier | 1 |
 | **Total** | **about 6–7 days**, plus the prod window after the owner's go |
 
-## 11. Decisions for the owner
+## 11. Decisions (owner, 2026-11-29)
 
-1. Deployment form: own template (A, recommended) or upstream chart all-in-one (B).
-2. Upstream Alpine image with `separate-program` OS-layer exceptions (baseline), or our own
-   distroless image carrying the unmodified upstream binary (option).
-3. P4: rename the `minio` Service with a table-property rewrite, or keep `minio` as a permanent
-   documented alias.
-4. Per-consumer identities as a follow-up WP right after cutover (recommended) or later.
+All decided by the owner (Alexander Borek) on 2026-11-29, when he approved going ahead:
+
+1. **Deployment form: own chart template (option A)**, not the upstream chart.
+   `templates/base/object-storage/seaweedfs.yaml` runs `weed server -filer -s3` as documented.
+2. **Image: upstream `chrislusf/seaweedfs:4.52`, pinned by digest**, with the same `separate-program` OS-layer
+   exceptions as the other Alpine images. **Never the enterprise image** (`chrislusf/seaweedfs-enterprise`); the
+   chart refuses to render it. No own distroless rebuild.
+3. **Keep the `minio` Service name as a permanent, documented alias.** At the cutover (P3) its selector moves to
+   the SeaweedFS pod. No Iceberg table-property rewrite, no rename in P4.
+4. **Per-consumer S3 identities: a follow-up WP right after the cutover** (§3.2, hardening follow-up).
+5. **MPL-2.0 exception approved for the 17 Go modules in the SeaweedFS binary**, condition `unmodified-not-linked`,
+   recorded in `licenses/policy.json` (decision log) and `licenses/source-offer.md` the same way the existing MPL
+   entries (builder image, litellm image) are, with one entry per module and exact version in
+   `licenses/exceptions.images.json` (scope `seaweedfs`) and the section "Narrow MPL-2.0 exception: the SeaweedFS
+   image" in `THIRD-PARTY-LICENSES.md`.
+
+## 11a. Compensating controls for SeaweedFS limitations
+
+SeaweedFS is a younger S3 implementation than MinIO, runs here as one pod, and keeps state in a live filer database.
+Each limitation has a control. "Done" means in the chart or CI with this phase; the rest is required before the
+prod cutover.
+
+| Limitation | Control | Status |
+|---|---|---|
+| An upgrade can silently break an S3 operation we depend on | **S3 conformance test in CI** covering exactly the operations the §2 consumers use (bucket create/head/list, put/get/head, missing key, ranged GET, `UNSIGNED-PAYLOAD` PUT, CRC32/SHA1/SHA256 checksums, ListObjectsV2 prefix/delimiter/pagination, CopyObject, multipart create/parts/list/complete/abort, parallel managed transfer, presigned GET/PUT, DeleteObject/DeleteObjects, STS AssumeRole with session policy incl. denial outside it). It runs against the chart's **own rendered** SeaweedFS (image, args, env, IAM config, memory limit, read-only root, uid 1000), so a bump that breaks an operation, or no longer fits the chart's memory limit, fails CI. `tests/object-store/run-conformance.sh`, CI job `test-object-store`, suite `charts/sovereign-agentic-os/files/object-store/s3_conformance.py`. | Done |
+| Space from deletes returns only after a vacuum; a full volume set fails writes | **Scheduled volume vacuum**: the master's own vacuum (`-master.vacuumIntervalSeconds`, `-master.garbageThreshold`, values `objectStorage.seaweedfs.vacuum`). **PVC-usage warning** in the existing capacity checks: `scripts/check-capacity.mjs` stays the static gate for requests/limits; the admin Capacity card (PR #412, `os-ui/tabs/monitoring/lib/capacity-core.ts`) gains a rule on `seaweedfs-data` usage from the kubelet volume stats the Collector already scrapes (warn at 75 %, recommend a vacuum or a PVC resize). The dev trial measures growth and a vacuum run (`scripts/ops/seaweedfs-trial.sh`). | Vacuum done; PVC warning follow-up (needs observability, which is off on the dev node) |
+| The filer's leveldb is a live database; a file-level backup can catch it mid-compaction | **Velero pre-backup hook** on the pod: `weed shell` `fs.meta.save` writes a consistent metadata dump to the PVC first (annotation in the chart; command proven locally). **Restore drill**: restore into a scratch namespace, `fs.meta.load` if leveldb is damaged, `volume.fsck`, bucket/object counts (§5, §7 item 8). | Hook done; restore drill before cutover |
+| One pod, no HA | **Documented**: availability is the same as MinIO today (one pod, RWO PVC, `Recreate`). Real HA needs ≥ 3 nodes (§3.3). | Documented |
+| Supply chain of a new image | **Digest pin** in `values.yaml` (the chart fails the render on a missing digest or the enterprise image); **Trivy and the licence scan in the existing image gates**: the image-level licence check must read the Go buildinfo of `/usr/bin/weed` (today `image-inventory.py` covers Python/npm/embedded SBOMs only) and fail on any MPL module or version outside the scope-`seaweedfs` entries. | Pin done; image gate follow-up before cutover |
+| Lock-in to SeaweedFS specifics | **The code stays plain S3**: no consumer uses a SeaweedFS-only API (no filer API, no `weed` client), only the S3 operations the conformance suite pins, so the store stays swappable (STACKIT Object Storage remains the external mode). | Holds (the trial adds no consumer) |
+
+## 12. Phase 2 status (2026-11-29): side-by-side dev trial
+
+**In the chart, OFF by default** (`objectStorage.seaweedfs.enabled`): Deployment `seaweedfs` (`weed server -filer -s3`,
+internal ports on 127.0.0.1, restricted pod security, non-root uid 1000, read-only root filesystem, no service-account
+token, Velero pre-backup hook), PVC `seaweedfs-data`, Service `object-store`, IAM Secret `seaweedfs-s3-config`
+(identity = the existing key pair, trust policy restricted to that identity, role `polaris-lakehouse` on `lakehouse`,
+trial role `seaweedfs-trial` on the trial bucket only), NetworkPolicy `seaweedfs-allow-callers` (Polaris and the trial
+Job, port 9000 only). The `minio` Service and every consumer are unchanged; with the flag off the render is identical
+to before. Rollback = flag off.
+
+**The trial** (`objectStorage.seaweedfs.trial.enabled`): two `helm test` Jobs run only by
+`scripts/ops/seaweedfs-trial.sh` on dev: (1) the S3 conformance suite in-cluster; (2) a **separate Polaris catalog**
+`seaweedfs_trial` (never the live one) whose S3 and STS endpoints are SeaweedFS and which holds **no static keys**, so
+Polaris's own writes need STS; the vended credentials must work inside the table location and be refused outside;
+(3) a private Trino 476 (the chart's image, no Service) writing through Polaris: CTAS with multipart, INSERT, optimize,
+expire_snapshots, remove_orphan_files; (4) pyiceberg 0.8 appends with vended credentials, row counts, and reads the
+Trino table; then cleanup (drop with purge, catalog delete) and the vacuum measurement.
+
+**Proven locally on 2026-11-29** (pinned SeaweedFS image with the chart's rendered args and IAM config, 256Mi cgroup,
+read-only root, uid 1000; Polaris `1.1.0-incubating` (the chart's digest); Trino 476; pyiceberg 0.8.1): conformance
+16/16; Polaris STS AssumeRole against SeaweedFS with credential sub-scoping enforced; Trino CTAS (30 MB data file,
+multipart), INSERT, optimize, expire_snapshots, remove_orphan_files with exact row counts; pyiceberg appends and reads
+with vended credentials; cross-engine count equal; drop with purge; vacuum reclaimed 204 MB to 0.7 MB; volume growth
+2 volumes per bucket (`copy_1 = 2`); the Velero hook command writes the metadata dump. SeaweedFS was never OOM-killed
+at 256Mi.
+
+**Not yet on dev: capacity.** The dev node (m2i.4) has 164 MiB of memory-limit headroom under the 85 % gate
+(`scripts/check-capacity.mjs`, `capacity.dev-m2i4.yaml`: today 84.4 %). SeaweedFS needs 256Mi (above): 85.3 %, which
+fails the gate; 160Mi passes (85.0 %) but a multipart write of the size Trino produces would very likely OOM-kill it
+(measured above with a 300 MiB boto3 upload, not with Trino itself). So `values.dev.yaml` carries
+the dev sizing with `enabled: false`, and no other workload's limits were lowered for it. Turning it on needs an owner
+decision on room (for example ~92 MiB from another dev limit, or the g2i.8 budget); then the dev run of §7 items 1-3
+and 7 is `scripts/ops/seaweedfs-trial.sh`.

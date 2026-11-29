@@ -61,7 +61,7 @@ const dir = join(CHART, 'charts');
 if (!(existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.tgz')))) skip('subcharts not built');
 
 // Service name -> why it is covered here. Ports come from the rendered Service.
-const COVERED = ['opa', 'trino', 'polaris', 'pg-rw', 'pg', 'minio', 'valkey', 'clickhouse', 'web-fetch', 'egress-proxy', 'mock-model', 'query-tool', 'data-runner',
+const COVERED = ['opa', 'trino', 'polaris', 'pg-rw', 'pg', 'minio', 'object-store', 'valkey', 'clickhouse', 'web-fetch', 'egress-proxy', 'mock-model', 'query-tool', 'data-runner',
   'victoria-metrics', 'victoria-logs', 'otel-collector'];
 // WP-05 observability allowlists (their own switch, observability.networkPolicy.enabled).
 const OBS_POLICIES = ['victoria-metrics-allow-collector-and-os-ui', 'victoria-logs-allow-collector-and-os-ui', 'otel-collector-allow-os-only'];
@@ -69,7 +69,7 @@ const OBS_POLICIES = ['victoria-metrics-allow-collector-and-os-ui', 'victoria-lo
 // OTEL_COLLECTOR_HEALTH_URL, OTEL_COLLECTOR_METRICS_URL), not from its pod spec, so they are listed.
 const OS_UI_CALLS = [['victoria-metrics', 8428], ['victoria-logs', 9428], ['otel-collector', 13133], ['otel-collector', 8888]];
 const POLICIES = ['default-deny-ingress', 'opa-allow-callers', 'trino-allow-callers', 'polaris-allow-callers', 'postgres-allow-callers',
-  'object-storage-allow-callers', 'valkey-allow-callers', 'clickhouse-allow-callers', 'web-fetch-allow-callers',
+  'object-storage-allow-callers', 'seaweedfs-allow-callers', 'valkey-allow-callers', 'clickhouse-allow-callers', 'web-fetch-allow-callers',
   'egress-proxy-allow-callers', 'mock-model-allow-callers', 'query-tool-allow-callers', 'data-runner-allow-callers', 'acme-http01-solver-allow-controller'];
 // References that are names in text, not calls (each with its reason).
 const NOT_A_CALL = {
@@ -223,6 +223,9 @@ const profiles = {
   'dev+polaris-jdbc': ['-f', join(repo, 'values.dev.yaml'), '--set', 'polaris.persistenceType=relational-jdbc'],
   // The observability stack is off on the dev node but on in production: check it under dev's policies too.
   'dev+observability': ['-f', join(repo, 'values.dev.yaml'), '--set', 'observability.enabled=true'],
+  // The SeaweedFS side-by-side trial (MinIO -> SeaweedFS phase 2), off everywhere until dev turns it on: its policy must
+  // admit Polaris and the trial test Job, and the trial Job must reach Polaris.
+  'dev+seaweedfs-trial': ['-f', join(repo, 'values.dev.yaml'), '--set', 'objectStorage.seaweedfs.enabled=true', '--set', 'objectStorage.seaweedfs.trial.enabled=true'],
 };
 for (const [p, args] of Object.entries(profiles)) {
   const n = analyse(p, render(...args));

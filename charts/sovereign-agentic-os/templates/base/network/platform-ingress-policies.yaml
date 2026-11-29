@@ -31,13 +31,15 @@
     trino :8080          query-tool, the Dagster code location and its run pods (dbt-trino, dlt),
                          dbt (dbt-build Job), marts-init
     polaris :8181/:8182  trino, data-runner, marts-init, polaris-init, polaris-purge (delete domain:
-                         its own principal and catalog role, when lakehouse purge is on)
+                         its own principal and catalog role, when lakehouse purge is on),
+                         seaweedfs-trial (only with objectStorage.seaweedfs.trial.enabled)
     postgres :5432       Polaris (relational-jdbc metastore: server and its bootstrap initContainers),
                          polaris-init, Dagster (webserver, daemon, code location, run pods), Langfuse (web,
                          worker), LiteLLM (proxy, migrations), pg-dump, postgres-reconcile,
                          os-governance-bootstrap, os-governance-migrate; CNPG: the operator namespace and the instances
     object storage :9000 trino, polaris, data-runner, Langfuse (web, worker), marts-init,
                          polaris-init, object-storage-init, pg-dump, OpenSearch (snapshot repo)
+    seaweedfs :9000      polaris, seaweedfs-trial (the side-by-side trial; objectStorage.seaweedfs.enabled)
     valkey :6379         Langfuse (web, worker), LiteLLM
     clickhouse :8123/9000  Langfuse (web, worker)
     web-fetch :8000      control plane only
@@ -72,6 +74,9 @@
 {{- end }}
 {{- end }}
 {{- $pi := (.Values.networkPolicies | default dict).platformIngress | default dict }}
+{{- $sw := dict }}
+{{- if .Values.objectStorage.enabled }}{{- $sw = .Values.objectStorage.seaweedfs | default dict }}{{- end }}
+{{- $swTrial := and $sw.enabled ($sw.trial | default dict).enabled }}
 {{- if $pi.enabled }}
 {{- $rel := .Release.Name }}
 apiVersion: networking.k8s.io/v1
@@ -178,7 +183,9 @@ spec:
     - Ingress
   ingress:
     - from:
-        {{- include "soa.np.peers" (dict "components" (list "trino" "data-runner" "marts-init" "polaris-init" "polaris-purge")) | nindent 8 }}
+        {{- $polarisCallers := list "trino" "data-runner" "marts-init" "polaris-init" "polaris-purge" }}
+        {{- if $swTrial }}{{- $polarisCallers = append $polarisCallers "seaweedfs-trial" }}{{- end }}
+        {{- include "soa.np.peers" (dict "components" $polarisCallers) | nindent 8 }}
       ports:
         - { protocol: TCP, port: 8181 }
         - { protocol: TCP, port: 8182 }
@@ -243,6 +250,31 @@ spec:
   ingress:
     - from:
         {{- include "soa.np.peers" (dict "components" (list "trino" "polaris" "data-runner" "marts-init" "polaris-init" "object-storage-init" "pg-dump") "extra" (concat $langfusePods $opensearchPods)) | nindent 8 }}
+      ports:
+        - { protocol: TCP, port: 9000 }
+{{- end }}
+
+{{- if $sw.enabled }}
+---
+# SeaweedFS side-by-side TRIAL (templates/base/object-storage/seaweedfs.yaml): only the S3 port, only Polaris (STS
+# AssumeRole and S3 for the trial catalog) and the trial test Job. No production consumer is admitted until the
+# cutover moves them over (spec §6, P3).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-allow-callers
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: seaweedfs
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- include "soa.np.peers" (dict "components" (list "polaris" "seaweedfs-trial")) | nindent 8 }}
       ports:
         - { protocol: TCP, port: 9000 }
 {{- end }}

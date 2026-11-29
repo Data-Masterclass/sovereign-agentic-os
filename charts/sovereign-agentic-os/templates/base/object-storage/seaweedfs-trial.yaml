@@ -1,0 +1,201 @@
+{{- $os := .Values.objectStorage }}
+{{- $sw := $os.seaweedfs | default dict }}
+{{- $tr := $sw.trial | default dict }}
+{{- if and $os.enabled $sw.enabled $tr.enabled .Values.polaris.enabled }}
+{{- /*
+  Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+  SPDX-License-Identifier: Apache-2.0
+
+  The SeaweedFS DEV TRIAL (spec docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md §7 items 1-3).
+  Two `helm test` Jobs, run ONLY on demand (scripts/ops/seaweedfs-trial.sh; never by a deploy):
+
+    helm test <release> --filter name=seaweedfs-trial          the proofs
+    helm test <release> --filter name=seaweedfs-trial-cleanup  drop + purge the trial tables, delete the trial catalog
+
+  seaweedfs-trial runs its steps in order (init containers), sharing one emptyDir:
+    1. conformance — files/object-store/s3_conformance.py against SeaweedFS (the CI suite, in-cluster), incl. STS;
+    2. setup       — trial bucket, the SEPARATE Polaris catalog `trial.catalog` (S3 + STS endpoint = SeaweedFS,
+                     no static keys), STS AssumeRole proof incl. credential sub-scoping (files/object-store/trial.py);
+    3. trino       — a private Trino 476 (the chart's image) writes through Polaris onto SeaweedFS: CTAS multipart,
+                     INSERT, optimize, expire_snapshots, remove_orphan_files (files/object-store/trial-trino.sh);
+    4. pyiceberg   — pyiceberg 0.8 (data-runner image) appends ~150 MB with vended credentials, reads the counts
+                     back, and reads the Trino table (cross-engine).
+  MinIO is never contacted: every S3 call goes to http://object-store:9000. The live `lakehouse` catalog is never
+  touched. Helm test hooks count as transient for scripts/check-capacity.mjs (one step runs at a time).
+*/}}
+{{- $s3 := "http://object-store:9000" }}
+{{- $t := .Values.trino }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-trial-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "seaweedfs-trial") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+data:
+  s3_conformance.py: |
+{{ .Files.Get "files/object-store/s3_conformance.py" | indent 4 }}
+  trial.py: |
+{{ .Files.Get "files/object-store/trial.py" | indent 4 }}
+  trial-trino.sh: |
+{{ .Files.Get "files/object-store/trial-trino.sh" | indent 4 }}
+  config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=true
+    http-server.http.port=8080
+    discovery.uri=http://localhost:8080
+    query.max-memory=900MB
+    query.max-memory-per-node=900MB
+  jvm.config: |
+    -server
+    -Xmx1400M
+    -XX:+UseG1GC
+    -XX:+ExitOnOutOfMemoryError
+    -Djdk.attach.allowAttachSelf=true
+  node.properties: |
+    node.environment=seaweedfstrial
+    node.id=seaweedfs-trial
+    node.data-dir=/data/trino
+  log.properties: |
+    io.trino=INFO
+  tpch.properties: |
+    connector.name=tpch
+{{- range $job := list "seaweedfs-trial" "seaweedfs-trial-cleanup" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $job }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "soa.labels" $ | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" $ "component" "seaweedfs-trial") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "soa.selectorLabels" (dict "ctx" $ "component" "seaweedfs-trial") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with $.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "soa.podSecurityContext" $ | nindent 8 }}
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      {{- $env := list
+            (dict "name" "S3_ENDPOINT" "value" $s3)
+            (dict "name" "S3_REGION" "value" ($os.region | toString))
+            (dict "name" "TRIAL_BUCKET" "value" ($tr.bucket | toString))
+            (dict "name" "TRIAL_CATALOG" "value" ($tr.catalog | toString))
+            (dict "name" "TRIAL_NAMESPACE" "value" "trial")
+            (dict "name" "TRIAL_ROLE_ARN" "value" "arn:aws:iam::000000000000:role/seaweedfs-trial")
+            (dict "name" "POLARIS_URL" "value" "http://polaris:8181")
+            (dict "name" "POLARIS_MGMT_URL" "value" "http://polaris:8182")
+            (dict "name" "HOME" "value" "/tmp") }}
+      {{- $secretEnv := list
+            (dict "name" "AWS_ACCESS_KEY_ID" "valueFrom" (dict "secretKeyRef" (dict "name" $os.secretName "key" "AWS_ACCESS_KEY_ID")))
+            (dict "name" "AWS_SECRET_ACCESS_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" $os.secretName "key" "AWS_SECRET_ACCESS_KEY")))
+            (dict "name" "BOOTSTRAP_CREDS" "valueFrom" (dict "secretKeyRef" (dict "name" $.Values.polaris.secretName "key" "POLARIS_BOOTSTRAP_CREDENTIALS"))) }}
+      {{- $mounts := list (dict "name" "scripts" "mountPath" "/trial" "readOnly" true) (dict "name" "shared" "mountPath" "/shared") (dict "name" "tmp" "mountPath" "/tmp") }}
+      {{- if eq $job "seaweedfs-trial" }}
+      initContainers:
+        - name: conformance
+          image: {{ include "soa.dataRunnerImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" $ | nindent 12 }}
+            readOnlyRootFilesystem: true
+          command: ["python3", "/trial/s3_conformance.py"]
+          env:
+            {{- toYaml (concat $env $secretEnv (list (dict "name" "S3_BUCKET" "value" ($tr.bucket | toString)) (dict "name" "STS_ROLE_ARN" "value" "arn:aws:iam::000000000000:role/seaweedfs-trial") (dict "name" "STS_DENIED_BUCKET" "value" "lakehouse"))) | nindent 12 }}
+          volumeMounts:
+            {{- toYaml $mounts | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+        - name: setup
+          image: {{ include "soa.dataRunnerImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" $ | nindent 12 }}
+            readOnlyRootFilesystem: true
+          command: ["python3", "/trial/trial.py", "setup"]
+          env:
+            {{- toYaml (concat $env $secretEnv) | nindent 12 }}
+          volumeMounts:
+            {{- toYaml $mounts | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+        - name: trino
+          image: "{{ $t.image.repository }}:{{ $t.image.tag }}"
+          imagePullPolicy: {{ $t.image.pullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" $ | nindent 12 }}
+            readOnlyRootFilesystem: true
+          command: ["/bin/bash", "/trial/trial-trino.sh"]
+          env:
+            {{- toYaml (concat $env $secretEnv (list (dict "name" "TRINO_SOURCE_TABLE" "value" ($tr.trinoSourceTable | toString)))) | nindent 12 }}
+          volumeMounts:
+            {{- toYaml $mounts | nindent 12 }}
+            - { name: trino-config, mountPath: /trial-config, readOnly: true }
+            - { name: trino-data, mountPath: /data/trino }
+          resources:
+            requests: { cpu: 100m, memory: 1536Mi }
+            limits: { cpu: "2", memory: 2Gi }
+      {{- end }}
+      containers:
+        - name: {{ ternary "pyiceberg" "cleanup" (eq $job "seaweedfs-trial") }}
+          image: {{ include "soa.dataRunnerImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" $ | nindent 12 }}
+            readOnlyRootFilesystem: true
+          command: ["python3", "/trial/trial.py", {{ ternary "pyiceberg" "cleanup" (eq $job "seaweedfs-trial") | quote }}]
+          env:
+            {{- toYaml (concat $env $secretEnv (list (dict "name" "PYICEBERG_ROWS" "value" ($tr.pyicebergRows | toString)))) | nindent 12 }}
+          volumeMounts:
+            {{- toYaml $mounts | nindent 12 }}
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "2", memory: 1536Mi }
+      volumes:
+        - name: scripts
+          configMap:
+            name: seaweedfs-trial-scripts
+            items:
+              - { key: s3_conformance.py, path: s3_conformance.py }
+              - { key: trial.py, path: trial.py }
+              - { key: trial-trino.sh, path: trial-trino.sh }
+        - name: trino-config
+          configMap:
+            name: seaweedfs-trial-scripts
+            items:
+              - { key: config.properties, path: config.properties }
+              - { key: jvm.config, path: jvm.config }
+              - { key: node.properties, path: node.properties }
+              - { key: log.properties, path: log.properties }
+              - { key: tpch.properties, path: tpch.properties }
+        - name: shared
+          emptyDir: { sizeLimit: 16Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
+        - name: trino-data
+          emptyDir: { sizeLimit: 4Gi }
+{{- end }}
+{{- end }}

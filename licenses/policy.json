@@ -24,6 +24,11 @@
     "WTFPL (Do What The F*ck You Want To Public License, version 2) added to `allow`. It grants every right with no condition; found as the",
     "licence of `prexit` 2.2.0, which Langfuse's MIT web app uses for graceful shutdown. No obligation; we keep its notice and an attribution",
     "entry as a courtesy.",
+    "2026-11-29 (SeaweedFS image, owner approval 2026-11-29, MinIO -> SeaweedFS decision 5): MPL-2.0 is accepted for the 17 unmodified Go",
+    "modules statically linked into the unmodified upstream SeaweedFS binary (chrislusf/seaweedfs:4.52, digest-pinned), condition",
+    "'unmodified-not-linked', recorded per module and exact version in licenses/exceptions.images.json (scope 'seaweedfs'), the same way the",
+    "builder image's and the litellm-oss image's MPL entries are; sources in licenses/source-offer.md. No other copyleft and no other MPL module",
+    "is accepted there, and the commercial chrislusf/seaweedfs-enterprise image is never allowed (the chart refuses to render it).",
     "preferOnOr - for a dual licence 'A OR B' the gate takes an allowed option made only of these standard permissive ids when there is",
     "one (so '(WTFPL OR MIT)' is MIT), else the first allowed option in written order. It never makes a licence allowed."
   ],

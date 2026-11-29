@@ -66,6 +66,9 @@ secrets:
   postgres-os-governance-owner-credentials:   {source: chart, type: kubernetes.io/basic-auth, keys: [password, username]}
   postgres-os-governance-runtime-credentials: {source: chart, type: kubernetes.io/basic-auth, keys: [password, username]}
   postgres-os-governance-queue-credentials:   {source: chart, type: kubernetes.io/basic-auth, keys: [password, username]}
+  # SeaweedFS IAM config (objectStorage.seaweedfs; the MinIO -> SeaweedFS trial). s3.json holds the same key pair as
+  # object-storage-credentials plus the STS signing key; both keys rotate together with that Secret.
+  seaweedfs-s3-config:          {source: chart, type: Opaque, keys: [s3.json, sts-signing-key]}
   service-bearer-token:         {source: chart, type: Opaque, keys: [SERVICE_BEARER_TOKEN]}
   trino-catalog-credentials:    {source: chart, type: Opaque, keys: [POLARIS_OAUTH_CREDENTIAL]}
   valkey-credentials:           {source: chart, type: Opaque, keys: [password]}

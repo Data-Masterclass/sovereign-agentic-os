@@ -418,7 +418,7 @@ test('the committed image overrides and image ratchet are well-formed', () => {
 test('image exceptions (owner sign-off 2026-11-24): scoped, exact, reasoned, reviewed; only weak copyleft', () => {
   // scope "builder" (owner exception 2026-11-27) is read by check-builder-sbom.mjs: scripts/tests/check-builder-sbom.test.mjs.
   const all = loadExceptions(join(ROOT, 'licenses', 'exceptions.images.json')).exceptions;
-  assert.deepEqual([...new Set(all.map((x) => x.scope))].sort(), ['builder', 'litellm-oss'], 'no other image scope without a review');
+  assert.deepEqual([...new Set(all.map((x) => x.scope))].sort(), ['builder', 'litellm-oss', 'seaweedfs'], 'no other image scope without a review');
   const e = all.filter((x) => x.scope === 'litellm-oss');
   assert.deepEqual(e.map((x) => x.name).sort(), ['certifi', 'orjson', 'psycopg', 'tqdm'], 'exactly the four packages the owner signed off');
   for (const x of e) {
@@ -441,6 +441,31 @@ test('image exceptions (owner sign-off 2026-11-24): scoped, exact, reasoned, rev
   // A scoped exception can never cover a GPL, forbidden or unknown licence (policy check applies as usual).
   const r = checkAll([{ ecosystem: 'python', name: 'psycopg', version: '3.3.6', expression: 'AGPL-3.0-only' }], { policy, exceptions: { exceptions: e }, noticesText: 'psycopg' });
   assert.equal(r[0].status, 'fail');
+});
+test('image exceptions, scope seaweedfs (owner sign-off 2026-11-29): exactly the 17 MPL-2.0 Go modules of SeaweedFS 4.52, exact, reviewed', () => {
+  // MinIO -> SeaweedFS decision 5 (docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md §11).
+  const e = loadExceptions(join(ROOT, 'licenses', 'exceptions.images.json')).exceptions.filter((x) => x.scope === 'seaweedfs');
+  const want = ['github.com/go-sql-driver/mysql', 'github.com/hashicorp/errwrap', 'github.com/hashicorp/go-cleanhttp',
+    'github.com/hashicorp/go-immutable-radix', 'github.com/hashicorp/go-multierror', 'github.com/hashicorp/go-retryablehttp',
+    'github.com/hashicorp/go-rootcerts', 'github.com/hashicorp/go-secure-stdlib/parseutil', 'github.com/hashicorp/go-secure-stdlib/strutil',
+    'github.com/hashicorp/go-sockaddr', 'github.com/hashicorp/go-uuid', 'github.com/hashicorp/golang-lru', 'github.com/hashicorp/golang-lru/v2',
+    'github.com/hashicorp/hcl', 'github.com/hashicorp/raft', 'github.com/hashicorp/raft-boltdb/v2', 'github.com/hashicorp/vault/api'];
+  assert.deepEqual(e.map((x) => x.name).sort(), want, 'exactly the modules the owner signed off');
+  for (const x of e) {
+    assert.equal(x.ecosystem, 'go', x.name);
+    assert.match(x.version, /^v\d+\.\d+\.\d+(-[\w.-]+)?$/, `${x.name}: an exact module version`);
+    assert.match(x.licence, /^MPL-2\.0( AND BSD-3-Clause)?$/, `${x.name}: MPL-2.0 only`);
+    assert.equal(x.condition, 'unmodified-not-linked', x.name);
+    assert.equal(x.date, '2026-11-29', x.name);
+    assert.match(x.review, /2027-05-29/, `${x.name}: carries the latest re-review date`);
+    assert.match(x.reason, /UNMODIFIED/, `${x.name}: the reason says it ships unmodified`);
+    assert.ok(/owner/i.test(x.reviewedBy), `${x.name}: owner sign-off`);
+  }
+  const repo = loadExceptions(join(ROOT, 'licenses', 'exceptions.json')).exceptions;
+  assert.ok(!repo.some((x) => want.includes(x.name)), 'not in the repo-wide exceptions');
+  // Negative twin: the scoped entries never cover another licence family for the same module.
+  const r = checkAll([{ ecosystem: 'go', name: 'github.com/hashicorp/raft', version: 'v1.8.0', expression: 'GPL-3.0-only' }], { policy, exceptions: { exceptions: e }, noticesText: 'github.com/hashicorp/raft' });
+  assert.equal(r[0].status, 'fail', 'a GPL module is never covered by the MPL exception');
 });
 test('image inventory flags a plain enterprise/ directory inside litellm or site-packages (negative twins pass)', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'inv-'));

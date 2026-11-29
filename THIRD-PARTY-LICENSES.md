@@ -64,6 +64,8 @@ gate (`scripts/license-gate.mjs`, run by `scripts/license-check.sh` and CI) read
 - **Narrow MPL-2.0 exception: the App Builder image** (owner decision, granted by the owner Alexander Borek on
   2026-11-27). See the section of that name below. It is the only MPL-2.0 the builder image may contain; everything
   else stays forbidden there (GPL, LGPL, MPL, AGPL, BSL/BUSL, SSPL, …), including any **new** MPL module.
+- **Narrow MPL-2.0 exception: the SeaweedFS image** (owner decision, granted by the owner Alexander Borek on
+  2026-11-29, MinIO -> SeaweedFS decision 5). See the section of that name below.
 - **Known violations:** `licenses/known-violations.json` lists the findings that existed on main when the
   policy began. It is a ratchet, not a waiver: each run prints them, `--strict` fails on them, a new finding
   fails, and an entry whose package is fixed is reported STALE and fails — so the list only shrinks.
@@ -113,11 +115,61 @@ produces do not contain any of these modules (they are not part of the build out
 - **Never modify these files.** If one is ever modified, the modified files must be published under MPL-2.0 (§3.1,
   §3.2) and `licenses/source-offer.md` must say where — and the change needs a new owner review.
 
+## Narrow MPL-2.0 exception: the SeaweedFS image
+
+**Granted by the owner (Alexander Borek) on 2026-11-29** (MinIO -> SeaweedFS, decision 5 in
+`docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md` §11). Recorded per module and exact version in
+`licenses/exceptions.images.json` (scope `seaweedfs`, condition `unmodified-not-linked`) and in `licenses/policy.json`'s
+decision log, the same way the builder and litellm-oss image exceptions are.
+
+**Exact scope:**
+- **Only the upstream image** `chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59`
+  (Apache-2.0; `values.yaml` `objectStorage.seaweedfs.image`), and there only inside the unmodified upstream binary
+  `/usr/bin/weed`. Never the commercial `chrislusf/seaweedfs-enterprise` image (the chart refuses to render it).
+- **Only these Go modules**, unmodified, at the versions of SeaweedFS tag `4.52` (commit `984eac6`) `go.mod`/`go.sum`:
+
+  | Module | Version | Licence |
+  |---|---|---|
+  | `github.com/hashicorp/raft` | v1.8.0 | MPL-2.0 |
+  | `github.com/hashicorp/raft-boltdb/v2` | v2.4.2 | MPL-2.0 |
+  | `github.com/hashicorp/vault/api` | v1.23.0 | MPL-2.0 |
+  | `github.com/hashicorp/hcl` | v1.0.1-vault-7 | MPL-2.0 |
+  | `github.com/hashicorp/golang-lru` | v1.0.2 | MPL-2.0 |
+  | `github.com/hashicorp/golang-lru/v2` | v2.0.7 | MPL-2.0 AND BSD-3-Clause |
+  | `github.com/hashicorp/go-retryablehttp` | v0.7.8 | MPL-2.0 |
+  | `github.com/hashicorp/go-cleanhttp` | v0.5.2 | MPL-2.0 |
+  | `github.com/hashicorp/go-multierror` | v1.1.1 | MPL-2.0 |
+  | `github.com/hashicorp/errwrap` | v1.1.0 | MPL-2.0 |
+  | `github.com/hashicorp/go-immutable-radix` | v1.3.1 | MPL-2.0 |
+  | `github.com/hashicorp/go-rootcerts` | v1.0.2 | MPL-2.0 |
+  | `github.com/hashicorp/go-secure-stdlib/parseutil` | v0.2.0 | MPL-2.0 |
+  | `github.com/hashicorp/go-secure-stdlib/strutil` | v0.1.2 | MPL-2.0 |
+  | `github.com/hashicorp/go-sockaddr` | v1.0.7 | MPL-2.0 |
+  | `github.com/hashicorp/go-uuid` | v1.0.3 | MPL-2.0 |
+  | `github.com/go-sql-driver/mysql` | v1.10.1 | MPL-2.0 |
+
+- **Only MPL-2.0.** The image's Alpine OS layer (busybox, apk-tools, fuse, ssl_client, libgcc, libidn2, libunistring,
+  ca-certificates-bundle, curl) consists of separate programs, the same set the image audit lists for other Alpine
+  images (`separate-program`); no GPL/LGPL code is linked into anything we write.
+
+**Rationale.** MPL-2.0 is file-level copyleft (§3.3, "Larger Work"). The files are compiled unmodified into SeaweedFS's own
+Apache-2.0 binary, which the OS runs as a separate program and talks to only over the S3 protocol. Nothing of it is
+linked into OS code.
+
+**Obligations, and how we meet them.** We redistribute the upstream image unmodified (pinned by digest).
+- **Notices:** this section names every module and version; the module licence texts are part of each module's source
+  (`licenses/MPL-2.0.txt` holds the licence text).
+- **Source Code Form (§3.2 a):** exact `module@version`, Go module proxy URL, `go.sum` hash and zip sha256 for each module in
+  `licenses/source-offer.md`, plus the written offer there.
+- **Never modify these files.** A SeaweedFS bump that moves any module makes its entry stale and needs a new owner review.
+- **Gate:** the image-level SBOM check for this image (Go buildinfo of `/usr/bin/weed`) is a follow-up before the cutover
+  (spec, "Compensating controls"); the versions above come from upstream `go.mod`/`go.sum` and the design's syft scan.
+
 ## Licence obligations by type
 
 What each licence we accept requires when we **redistribute** a component, and how we meet it. Covered:
 every id on `licenses/policy.json` `allow`, the scoped exceptions (LGPL-3.0-only and MPL-2.0 in the
-`litellm-oss` image; MPL-2.0 in the `builder` image), and the GPL-2.0-only `git` exception. Each row was read from the licence text in
+`litellm-oss` image; MPL-2.0 in the `builder` and `seaweedfs` images), and the GPL-2.0-only `git` exception. Each row was read from the licence text in
 `licenses/<id>.txt`, which is the SPDX License List canonical text (https://spdx.org/licenses/<id>.html).
 "OSI" marks an OSI-approved licence (https://opensource.org/licenses). Checked 2026-11-24 (WTFPL 2026-11-25): none of the
 `allow` ids has a copyleft clause, and none restricts field of use or commercial use.
@@ -163,6 +215,7 @@ every id on `licenses/policy.json` `allow`, the scoped exceptions (LGPL-3.0-only
 | `LGPL-3.0-only` (OSI) — scoped exception: `psycopg` in `litellm-oss` only | Give prominent notice that the Library is used and is under the LGPL, and ship the GPL-3.0 and LGPL-3.0 texts (§4 a, b) | We do not modify it. If we did, the modified library would have to stay under the LGPL (§2) | Corresponding source of the Library (via GPL-3.0 §6). The user must be able to replace it (§4 d) | Express grant (GPL-3.0 §11) | May be declined (GPL-3.0 §7 e) | Python import = dynamic use; replaceable in the venv | Image `THIRD_PARTY_NOTICES.md` (notice, exact PyPI sdist and sha256, how to replace); `texts/LGPL-3.0.txt` + `texts/GPL-3.0.txt`; `licenses/source-offer.md`; `licenses/exceptions.images.json` | https://spdx.org/licenses/LGPL-3.0-only.html, §4; GPL-3.0 §6, §11 |
 | `MPL-2.0` (OSI) — scoped exception: `certifi`, `orjson`, `tqdm` in `litellm-oss` only | Keep all notices in the covered files (§3.4) | Modified covered files stay MPL-2.0 (file-level). We modify none | When distributing in Executable form, make the covered files' **Source Code Form** available and tell recipients how (§3.2 a) | Express grant (§2.1). Ends on patent litigation (§5.2) | No trademark rights (§2.3) | Larger Work may be under other terms (§3.3) | Unmodified files; image `THIRD_PARTY_NOTICES.md` names each exact PyPI sdist (orjson is the compiled one); `texts/MPL-2.0.txt`; `licenses/source-offer.md` | https://spdx.org/licenses/MPL-2.0.html, §2–3, §5 |
 | `MPL-2.0` (OSI) — scoped exception: five Go modules linked by BuildKit/runc, in the `builder` image only (owner, 2026-11-27) | Keep all notices in the covered files (§3.4) | Modified covered files stay MPL-2.0 (file-level). We modify none | Make the covered files' **Source Code Form** available and tell recipients how (§3.2 a) | Express grant (§2.1). Ends on patent litigation (§5.2) | No trademark rights (§2.3) | Statically linked into the unmodified upstream programs buildkitd/buildctl/runc = a Larger Work under their Apache-2.0 (§3.3); not in the app images the builder produces | Unmodified vendored files; image `/licenses/NOTICE`, `/licenses/MPL-2.0.txt`, `/licenses/go/<module>@<version>/`; `licenses/notices/builder-image.md`; `licenses/source-offer.md`; section "Narrow MPL-2.0 exception: the App Builder image" | https://spdx.org/licenses/MPL-2.0.html, §2–3, §5 |
+| `MPL-2.0` (OSI) — scoped exception: 17 Go modules inside the upstream SeaweedFS `weed` binary, in the `seaweedfs` image only (owner, 2026-11-29) | Keep all notices in the covered files (§3.4) | Modified covered files stay MPL-2.0 (file-level). We modify none | Make the covered files' **Source Code Form** available and tell recipients how (§3.2 a) | Express grant (§2.1). Ends on patent litigation (§5.2) | No trademark rights (§2.3) | Statically linked into the unmodified upstream program `weed` = a Larger Work under its Apache-2.0 (§3.3); the OS talks to it over S3 only | Unmodified upstream image pinned by digest; `licenses/source-offer.md`; section "Narrow MPL-2.0 exception: the SeaweedFS image" | https://spdx.org/licenses/MPL-2.0.html, §2–3, §5 |
 | `GPL-2.0-only` (OSI) — exception: `git` as a separate program | Licence text and notices with every copy (§1) | Modified copies need prominent change notices (§2 a). We modify none | Corresponding source, or a written offer valid for three years (§3) | none express | none | Separate program (mere aggregation) | `licenses/GPL-2.0.txt`; `licenses/source-offer.md` (exact upstream tarball + written offer) | https://spdx.org/licenses/GPL-2.0-only.html, §1–3 |
 
 **Obligations we do not fully meet today.** These are found gaps, not waivers:
@@ -264,7 +317,7 @@ models, so run tracing is done explicitly with the `langfuse` SDK.
 | Apache Superset (vendored source) | `c83fb2bb1dcfac41ac51bcebd82471f4a7180d18` | Apache-2.0 | `licenses/Apache-2.0.txt` | Pure chart transformers vendored into `os-ui/vendor/superset/`, pinned to a commit sha; NOTICE: `licenses/notices/Apache-Superset-NOTICE.txt` |
 | Trino | 476 | Apache-2.0 | `licenses/Apache-2.0.txt` | Central governed query engine (all shared marts) |
 | Apache Spark | optional (off) | Apache-2.0 | `licenses/Apache-2.0.txt` | Optional; NOTICE: `licenses/notices/Apache-Spark-NOTICE.txt` |
-| SeaweedFS | 3.97 | Apache-2.0 | `licenses/Apache-2.0.txt` | Air-gap object storage |
+| SeaweedFS | 4.52 | Apache-2.0 | `licenses/Apache-2.0.txt` | Bundled S3 store replacing MinIO (image `chrislusf/seaweedfs:4.52`, digest-pinned; side-by-side trial, `objectStorage.seaweedfs`, off by default). Contains 17 MPL-2.0 Go modules under the narrow exception above |
 | Supabase | platform | Apache-2.0 | `licenses/Apache-2.0.txt` | |
 
 ### Software delivery & platform
@@ -381,6 +434,10 @@ Attributions carried by the fragments (the MPL-2.0 modules are the builder-image
   **only**. Owner exception 2026-11-27 (`licenses/exceptions.images.json`, scope `builder`); scope, rationale and
   obligations in "Narrow MPL-2.0 exception: the App Builder image" above; exact sources in `licenses/source-offer.md`;
   texts in the image under `/licenses/`. Gate: `scripts/check-builder-sbom.mjs`.
+- **hashicorp/raft v1.8.0, hashicorp/raft-boltdb/v2 v2.4.2, hashicorp/vault/api v1.23.0, hashicorp/hcl v1.0.1-vault-7, hashicorp/golang-lru v1.0.2, hashicorp/golang-lru/v2 v2.0.7, hashicorp/go-retryablehttp v0.7.8, hashicorp/go-cleanhttp v0.5.2, hashicorp/go-multierror v1.1.1, hashicorp/errwrap v1.1.0, hashicorp/go-immutable-radix v1.3.1, hashicorp/go-rootcerts v1.0.2, hashicorp/go-secure-stdlib/parseutil v0.2.0, hashicorp/go-secure-stdlib/strutil v0.1.2, hashicorp/go-sockaddr v1.0.7, hashicorp/go-uuid v1.0.3, go-sql-driver/mysql v1.10.1 (MPL-2.0; golang-lru/v2 MPL-2.0 AND BSD-3-Clause)**
+  — inside the upstream SeaweedFS `weed` binary in the `seaweedfs` image **only**. Owner exception 2026-11-29
+  (`licenses/exceptions.images.json`, scope `seaweedfs`); scope, rationale and obligations in "Narrow MPL-2.0 exception:
+  the SeaweedFS image" above; exact sources in `licenses/source-offer.md`.
 
 The air-gap bundle (per `stackit/packaging.md`) ships `sbom.cdx.json`, this manifest,
 and the whole `licenses/` directory alongside the mirrored images.

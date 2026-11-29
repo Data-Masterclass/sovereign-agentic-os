@@ -293,6 +293,67 @@ objectStorage:
   local:
     accessKey: agentic-os-local
     secretKey: agentic-os-local-secret
+  # SeaweedFS (Apache-2.0), the replacement for the bundled MinIO (AGPL-3.0, not allowed by licenses/policy.json).
+  # Design + owner decisions: docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md. PHASE 2 is a
+  # SIDE-BY-SIDE TRIAL (templates/base/object-storage/seaweedfs.yaml): Deployment `seaweedfs`, PVC `seaweedfs-data`,
+  # Service `object-store`. Nothing points at it and the `minio` Service keeps selecting MinIO. OFF by default.
+  # Rollback at any time: enabled: false (removes the trial, its PVC included; MinIO is never touched).
+  seaweedfs:
+    enabled: false
+    image:
+      # The OPEN-SOURCE image only. The commercial chrislusf/seaweedfs-enterprise fails the render.
+      # 4.52 = upstream commit 984eac6 (2026-11-02), OCI index (amd64/arm64), label licenses=Apache-2.0.
+      repository: chrislusf/seaweedfs
+      tag: "4.52"
+      digest: sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59
+    # Secret with the IAM config (key s3.json: identities + sts + roles + policies; key sts-signing-key). The chart
+    # renders it on the local profile from objectStorage.local's key pair; elsewhere it must exist (External
+    # Secrets, files/external-secrets/catalog.yaml).
+    configSecretName: seaweedfs-s3-config
+    sts:
+      signingKey: ""           # base64. Empty: kept from the live Secret (lookup), else generated once.
+      tokenDuration: 1h
+      maxSessionLength: 12h
+    # Volume sizing (spec §3.4): each bucket is a collection; the first write to one grows copy_1 volumes.
+    volumeSizeLimitMB: 1024
+    volumeGrowthCopy1: 2
+    # Space from deletes (Iceberg expire_snapshots, DROP purge) comes back only after a vacuum: the master runs
+    # one every intervalSeconds on volumes whose garbage ratio is above garbageThreshold (upstream defaults).
+    vacuum:
+      intervalSeconds: 840
+      garbageThreshold: 0.3
+    # SeaweedFS's own concurrency limits: they bound the memory of parallel multipart uploads. Measured
+    # 2026-11-29 (upstream image, --memory cgroup, read-only root, uid 1000): with these values the S3
+    # conformance suite passes in 160Mi, but a 300 MiB multipart upload (16 MiB parts) is OOM-killed at 160Mi
+    # (even 2 parallel parts) and 192Mi (8 parts) and passes at 256Mi with 8 (cgroup peak 257 MiB incl. page
+    # cache, ~70 MiB anonymous after).
+    limits:
+      s3UploadMB: 16
+      s3FileUploads: 2
+      s3ReaderCacheMB: 32
+      filerUploadMB: 16
+      volumeUploadMB: 16
+      volumeDownloadMB: 16
+    goMemLimit: 384MiB          # Go runtime soft limit (GOMEMLIMIT); keep it well under the memory limit
+    priorityTier: app           # trial: never preempts a live service; the cutover moves it to infra (as MinIO)
+    resources:
+      # Idle ~58 MiB under Linux, 256Mi is the measured floor for parallel multipart (above). Set from a week of
+      # `kubectl top` on dev before the cutover (spec §7, item 9).
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: "1", memory: 512Mi }
+    persistence:
+      enabled: false
+      size: 40Gi                # spec §3.4: 2x MinIO's 20Gi, for per-collection free volumes and pre-vacuum garbage
+    # The dev trial (helm test hooks in templates/base/object-storage/seaweedfs-trial.yaml; runbook
+    # scripts/ops/seaweedfs-trial.sh). Writes ONLY to its own bucket on SeaweedFS and its own Polaris catalog.
+    trial:
+      enabled: false
+      bucket: seaweedfs-trial
+      catalog: seaweedfs_trial
+      # Rows Trino writes with CTAS (tpch.sf1.lineitem = 6,001,215 rows, one Parquet file of ~200 MB: multipart).
+      trinoSourceTable: tpch.sf1.lineitem
+      # Rows pyiceberg writes (two appends of this many rows each, ~150 MB of Parquet in total).
+      pyicebergRows: 3000000
 
 # Postgres (infra tier) — CloudNativePG-managed.
 postgres:

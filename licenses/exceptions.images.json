@@ -9,7 +9,8 @@
     "Scope \"builder\" (images/base/builder, the App Builder image) is read by scripts/check-builder-sbom.mjs, NOT by license-gate-image.mjs:",
     "owner exception 2026-11-27 for MPL-2.0 ONLY, ONLY for the five unmodified upstream Go modules BuildKit and runc link (the module paths are",
     "also hard-coded in that script, so widening the list needs a code change AND a data change), ONLY inside the upstream binaries",
-    "buildkitd/buildctl/runc/rootlesskit. Policy, rationale and obligations: THIRD-PARTY-LICENSES.md, \"Narrow MPL-2.0 exception: the App Builder image\"."
+    "buildkitd/buildctl/runc/rootlesskit. Policy, rationale and obligations: THIRD-PARTY-LICENSES.md, \"Narrow MPL-2.0 exception: the App Builder image\".",
+    "Scope \"seaweedfs\" (the upstream image chrislusf/seaweedfs:4.52, digest-pinned in values.yaml objectStorage.seaweedfs.image): owner exception 2026-11-29 for MPL-2.0 ONLY, ONLY for the 17 unmodified Go modules statically linked into the unmodified upstream binary /usr/bin/weed, at the versions of SeaweedFS tag 4.52 (commit 984eac6) go.mod/go.sum, never in our code. Condition unmodified-not-linked (not linked into OS code). Policy, rationale and obligations: THIRD-PARTY-LICENSES.md, \"Narrow MPL-2.0 exception: the SeaweedFS image\"; exact sources: licenses/source-offer.md. The image-level SBOM gate that will read these entries is a follow-up (spec docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md, \"Compensating controls\"); until it runs, these entries are the reviewed record."
   ],
   "exceptions": [
     {
@@ -115,6 +116,210 @@
       "reviewedBy": "owner (Alexander Borek), decision of 2026-11-27 relayed by the coordinator",
       "date": "2026-11-27",
       "review": "Re-review on every BuildKit or runc bump (the exact version pin forces it: a new version fails the builder gate and this entry turns stale) and at the latest 2027-05-27."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/raft",
+      "version": "v1.8.0",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Raft consensus for the SeaweedFS master (used only with -master.raftHashicorp; compiled in regardless). Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/raft-boltdb/v2",
+      "version": "v2.4.2",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. BoltDB log store for hashicorp/raft. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/vault/api",
+      "version": "v1.23.0",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. HashiCorp Vault client (SeaweedFS optional KMS/secret backends). Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/hcl",
+      "version": "v1.0.1-vault-7",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. HCL parser, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/golang-lru",
+      "version": "v1.0.2",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. LRU cache (v1), a dependency of hashicorp/raft. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/golang-lru/v2",
+      "version": "v2.0.7",
+      "licence": "MPL-2.0 AND BSD-3-Clause",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0 AND BSD-3-Clause. LRU cache (v2; simplelru/list.go is BSD-3-Clause), used by SeaweedFS. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-retryablehttp",
+      "version": "v0.7.8",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Retrying HTTP client, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-cleanhttp",
+      "version": "v0.5.2",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. HTTP client defaults, a dependency of vault/api and go-retryablehttp. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-multierror",
+      "version": "v1.1.1",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Error aggregation, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/errwrap",
+      "version": "v1.1.0",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Error wrapping, a dependency of go-multierror. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-immutable-radix",
+      "version": "v1.3.1",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Immutable radix tree (v1), a dependency of hashicorp/raft tooling. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-rootcerts",
+      "version": "v1.0.2",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Root CA loading, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-secure-stdlib/parseutil",
+      "version": "v0.2.0",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Parsing helpers, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-secure-stdlib/strutil",
+      "version": "v0.1.2",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. String helpers, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-sockaddr",
+      "version": "v1.0.7",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. Socket address helpers, a dependency of vault/api. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/hashicorp/go-uuid",
+      "version": "v1.0.3",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. UUID generation, a dependency of vault/api and raft. Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/go-sql-driver/mysql",
+      "version": "v1.10.1",
+      "licence": "MPL-2.0",
+      "condition": "unmodified-not-linked",
+      "scope": "seaweedfs",
+      "reason": "MPL-2.0. MySQL driver for the optional MySQL filer store (we use the embedded leveldb2 store). Shipped UNMODIFIED inside the upstream SeaweedFS 4.52 binary /usr/bin/weed (image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59), statically linked only into that unmodified upstream program (never into OS code); file-level copyleft. The object store is a separate program the OS talks to over S3. Attribution: THIRD-PARTY-LICENSES.md; exact source: licenses/source-offer.md.",
+      "reviewedBy": "owner (Alexander Borek), decision of 2026-11-29 relayed by the coordinator",
+      "date": "2026-11-29",
+      "review": "Re-review on every SeaweedFS image bump (the exact version pins force it: a new SeaweedFS that moves a module makes the entry stale) and at the latest 2027-05-29."
     }
   ]
 }
