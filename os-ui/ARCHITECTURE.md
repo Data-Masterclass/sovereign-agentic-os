@@ -897,6 +897,20 @@ and neither are model budgets (LiteLLM owns them; the OS reads its admin API).
 Hard-won, each from a real failure. Read before writing a route, a test, or an
 OAuth flow.
 
+**`versions.<layer>.built` is a record, not proof the table exists (2026-11-29).** When the dev
+Polaris catalog lost its entries, "Northpeak Invoices" still showed Bronze/Silver/Gold as built, and
+re-materialize ran its publish CTAS straight into a raw `TrinoUserError(… SCHEMA_NOT_FOUND …)`. Before a
+publish or re-materialize copies a layer, `PublishDeps.probeSource` asks the engine AS the acting
+identity (inside the same read-only promotion release the CTAS uses) whether the source table is there;
+`tabs/data/lib/table-presence.ts` classifies the answer from Trino's error NAME: `missing`
+(SCHEMA_NOT_FOUND / TABLE_NOT_FOUND on that FQN), `denied` (PERMISSION_DENIED) or `error` (anything
+else). They are never collapsed. Missing stops the copy before anything runs (no OPA push, no DDL, no
+CTAS) with the coded `data.tableMissing` (`{layer}`), which the UI translates and MCP returns typed as
+`{code, reason, hint}`. The Data tab detail derives each built layer's state at read time
+(`laneLayerStates`, the owner's lane only) and offers Rebuild through the existing doors. The stored
+`built` flag is deliberately NOT rewritten by a probe: the prior-layer gates, lineage and version
+history read it, and an engine answer can be transient.
+
 **A workload os-ui creates at run time must match what the chart renders (2026-11-26).** The
 agent-schedule CronJob `tabs/agents/lib/schedule-cron.ts` provisions referenced the Secret
 `os-ui`/`agent-runtime-token`, which no profile renders (the bearer lives in

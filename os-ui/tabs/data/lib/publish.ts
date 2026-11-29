@@ -7,6 +7,8 @@ import { visibilityFor, type Dataset } from '@tabs/data/lib/dataset-schema';
 import { applyApprovedPromotion, clearDomainTableStale, assertPromoteTargetFree, getDataset, requireDomainTableMaterialized, validatePromotion, type MaterializationVerifier, type Principal, type PromotionRequest } from '@tabs/data/lib/store';
 import { publishPlan } from '@tabs/data/lib/transform';
 import type { DataBuildReport } from '@tabs/data/lib/build/orchestrate';
+import { presenceRefusal, TABLE_DENIED_CODE, type TablePresence } from '@tabs/data/lib/table-presence';
+import { codedError } from '@core/kernel/server-message';
 
 /**
  * The PHYSICAL PUBLISH behind a `dataset_promote` approval (T8). Approval IS the
@@ -51,7 +53,16 @@ export type PublishDeps = {
    *  server wires it from `promoteAsView()`; absent/false ⇒ today's table copy. Only NEW
    *  promotes read this — an already-promoted dataset keeps its recorded `domainArtifact`. */
   asView?: boolean;
+  /** PRE-FLIGHT (2026-11-29): does the SOURCE table the publish copies from (the owner's built
+   *  personal-lane layer) still exist? Asked through the governed path AS the acting identity —
+   *  the server wires the real probe inside the same read-only promotion release the CTAS uses.
+   *  Anything but `present` stops the publish BEFORE a single statement runs, so a catalog that
+   *  lost the table answers "rebuild that layer", never a raw SCHEMA_NOT_FOUND from the CTAS. */
+  probeSource(fqn: string, identity: ExecuteIdentity, releaseSchema: string): Promise<TablePresence>;
 };
+
+/** A publish refused before it ran (`code` is a coded server message when the source is missing/denied). */
+export type PublishRefusal = { code?: string; params?: { layer: string } };
 
 export type PublishOutcome =
   | {
@@ -61,7 +72,28 @@ export type PublishOutcome =
       report: DataBuildReport;
       dataset: Dataset;
     }
-  | { ok: false; fqn: string; mode?: string; report?: DataBuildReport; error: string };
+  | ({ ok: false; fqn: string; mode?: string; report?: DataBuildReport; error: string } & PublishRefusal);
+
+/**
+ * The thrown, coded error of a publish refused BEFORE it ran (source layer table missing → 409,
+ * unreadable → 403), or null for any other failure. MCP doors throw it so `structuredError` answers
+ * the typed `{code: 'data.tableMissing', reason, hint}` instead of a raw engine message.
+ */
+export function publishRefusalError(out: { error: string } & PublishRefusal): Error | null {
+  if (!out.code) return null;
+  return codedError(out.code === TABLE_DENIED_CODE ? 403 : 409, out.error, out.code, out.params);
+}
+
+/** Probe the publish source; a refusal outcome when it is not there (null ⇒ go ahead). */
+async function sourceRefusal(
+  plan: { source: string; sourceSchema: string; target: string; layer: 'gold' | 'silver' },
+  identity: ExecuteIdentity,
+  deps: PublishDeps,
+): Promise<({ ok: false; fqn: string; error: string } & PublishRefusal) | null> {
+  const presence = await deps.probeSource(plan.source, identity, plan.sourceSchema);
+  const refusal = presenceRefusal(presence, plan.layer);
+  return refusal ? { ok: false, fqn: plan.target, ...refusal } : null;
+}
 
 /**
  * Validate → physically materialize → flip. Throws a DatasetError (with HTTP
@@ -98,6 +130,11 @@ export async function publishApprovedPromotion(
     domains: approver.domains,
     role: approver.role,
   };
+
+  // 3a. PRE-FLIGHT: the source layer table must exist (and be readable) before anything runs —
+  //     no OPA push, no schema DDL, no CTAS. Missing ⇒ the coded "rebuild that layer" refusal.
+  const refused = await sourceRefusal(plan, identity, deps);
+  if (refused) return refused;
 
   // 4. Build against the POST-promotion view of the dataset (tier/visibility/grants
   //    as the request defines them) so the policy adapter compiles + pushes the
@@ -141,7 +178,7 @@ export async function publishApprovedPromotion(
 
 export type RematerializeOutcome =
   | { ok: true; fqn: string; mode: string; report: DataBuildReport; dataset: Dataset }
-  | { ok: false; fqn: string; mode?: string; report?: DataBuildReport; error: string };
+  | ({ ok: false; fqn: string; mode?: string; report?: DataBuildReport; error: string } & PublishRefusal);
 
 /**
  * RE-MATERIALIZE an ALREADY-PROMOTED dataset's governed domain table (the Northpeak fix).
@@ -185,6 +222,9 @@ export async function rematerializeDomainTable(
     domains: operator.domains,
     role: operator.role,
   };
+  // PRE-FLIGHT (same as promotion): never run the CTAS over a source table that is gone.
+  const refused = await sourceRefusal(plan, identity, deps);
+  if (refused) return refused;
   const report = await deps.buildPromote(d, operator.id, {
     transformSql: plan.sql,
     schemaSql: plan.schemaSql,

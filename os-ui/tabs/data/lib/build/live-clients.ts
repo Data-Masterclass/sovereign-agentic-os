@@ -3,12 +3,13 @@
  */
 import 'server-only';
 import { config } from '@core/kernel/config';
-import { executeRun, queryRun } from '@core/infra/governed';
+import { executeRun, queryRun, type ExecuteIdentity } from '@core/infra/governed';
 import { routeForTable } from '@core/infra/trino-source';
 import { serviceBearerHeader } from '@core/infra/service-bearer';
 import { publishOpa, publishOpaAll } from '@core/policy/opa-publish';
 import { governanceWrites } from '@tabs/data/lib/policy/opa-state-writes';
 import { listUsers as userRoster } from '@tabs/admin/lib/users';
+import { probeTablePresence, type TablePresence } from '@tabs/data/lib/table-presence';
 import {
   type DataLiveDeps,
   type DbtClient,
@@ -235,6 +236,46 @@ async function pushPromoteRelease(schema: string, reader: string, fqn: string): 
 async function withdrawPromoteRelease(schema: string): Promise<void> {
   const r = await publishOpa({ kind: 'delete', path: `governance/releases/${schema}` });
   if (!r.ok) console.error(`[os-ui] promote release for ${schema} not withdrawn from OPA — ${r.detail}`);
+}
+
+/**
+ * PRE-FLIGHT for a publish / re-materialize: does the SOURCE layer table exist, as the acting
+ * identity sees it? Runs the one governed probe AS `identity.principal` inside the SAME read-only
+ * promotion release the publish CTAS gets (an approver who is not the owner can read the owner's
+ * lane only through it), withdrawn right after. Classifies missing / denied / error — never a bool.
+ */
+export async function probeSourcePresence(
+  fqn: string,
+  identity: ExecuteIdentity,
+  releaseSchema: string,
+  run: typeof queryRun = queryRun,
+): Promise<TablePresence> {
+  if (releaseSchema) await pushPromoteRelease(releaseSchema, identity.principal, fqn);
+  try {
+    return await probeTablePresence(fqn, (sql) => run(sql, identity.principal, routeForTable(fqn, 'data-publish', identity.domains)));
+  } finally {
+    if (releaseSchema) await withdrawPromoteRelease(releaseSchema);
+  }
+}
+
+/**
+ * READ-TIME state of the owner's lane tables (the Data tab detail): one governed probe per
+ * built layer, AS the owner (a personal lane is readable only by its owner). Classified, so a
+ * table the catalog lost reads `missing` while an engine fault reads `error`.
+ */
+export async function probeLanePresence(
+  fqns: Partial<Record<'bronze' | 'silver' | 'gold', string>>,
+  owner: string,
+  domains: readonly string[],
+  run: typeof queryRun = queryRun,
+): Promise<Partial<Record<'bronze' | 'silver' | 'gold', TablePresence>>> {
+  const entries = await Promise.all(
+    Object.entries(fqns).map(async ([layer, fqn]) => [
+      layer,
+      await probeTablePresence(fqn as string, (sql) => run(sql, owner, routeForTable(fqn as string, 'data-build', domains))),
+    ] as const),
+  );
+  return Object.fromEntries(entries);
 }
 
 export function realDbtTrino(): DbtTrinoClient {

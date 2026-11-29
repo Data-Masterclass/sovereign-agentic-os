@@ -126,7 +126,19 @@ function surface(): string | undefined {
 }
 
 /** The materialization-drift report both builders return (identical wording on both doors). */
-export type DomainTableState = { state: 'refreshed' | 'stale' | 'not-promoted'; fqn?: string; reason?: string };
+export type DomainTableState = {
+  state: 'refreshed' | 'stale' | 'not-promoted';
+  fqn?: string;
+  reason?: string;
+  /** A coded refusal (e.g. `data.tableMissing` + `{layer}`: the source layer table is gone — rebuild it). */
+  code?: string;
+  params?: { layer: string };
+};
+
+/** The `stale` state of a failed re-materialize, keeping its coded refusal when it has one. */
+function staleFrom(out: { fqn: string; error: string; code?: string; params?: { layer: string } }): DomainTableState {
+  return { state: 'stale', fqn: out.fqn, reason: out.error, ...(out.code ? { code: out.code } : {}), ...(out.params ? { params: out.params } : {}) };
+}
 
 /**
  * Refresh the governed domain copy after a rebuild of an already-promoted dataset. Best-effort:
@@ -144,7 +156,7 @@ async function refreshDomainTable(
   }
   try {
     const out = await rematerializeDomainTableLive(dataset.id, user);
-    return out.ok ? { state: 'refreshed', fqn: out.fqn } : { state: 'stale', fqn: out.fqn, reason: out.error };
+    return out.ok ? { state: 'refreshed', fqn: out.fqn } : staleFrom(out);
   } catch (e) {
     return { state: 'stale', reason: e instanceof Error ? e.message : String(e) };
   }
@@ -299,9 +311,7 @@ export async function rematerializeDomainTableService(
   if (dataset.tier === 'dataset') fail('Not promoted — nothing to re-materialize', 400, 'datasetId');
   if (!roleAtLeast(user.role, 'builder')) fail('Re-materializing the shared domain table needs Builder or above', 403);
   const out = await rematerializeDomainTableLive(datasetId, user);
-  const domainTable: DomainTableState = out.ok
-    ? { state: 'refreshed', fqn: out.fqn }
-    : { state: 'stale', fqn: out.fqn, reason: out.error };
+  const domainTable: DomainTableState = out.ok ? { state: 'refreshed', fqn: out.fqn } : staleFrom(out);
   return { ok: out.ok, dataset: getDataset(datasetId, user), domainTable };
 }
 

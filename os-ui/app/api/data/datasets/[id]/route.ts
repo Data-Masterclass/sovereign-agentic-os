@@ -8,7 +8,7 @@ import { requirePrincipal, errorResponse } from '@tabs/data/lib/server';
 import { runWithSurface, uiSurfaceFor } from '@core/infra/request-surface';
 import { peekDatasetMeta, getDataset, isDatasetArchived, archiveDataset, unarchiveDataset, deleteDataset, renameDataset, listAllDatasets } from '@tabs/data/lib/store';
 import { dropPhysicalTables, sharedFootprintFqns } from '@tabs/data/lib/physical-delete';
-import { domainTableMissing } from '@tabs/data/lib/reconcile-server';
+import { domainTableMissing, laneLayerStates } from '@tabs/data/lib/reconcile-server';
 import { executeRoute, executeRun } from '@core/infra/governed';
 import { stepperStages } from '@tabs/data/lib/panels';
 import { goldOutputColumns } from '@tabs/data/lib/metrics';
@@ -42,9 +42,14 @@ export const GET = withRoute<{ id: string }>(async ({ user, params, req }) => {
   // soft: an un-promoted dataset / an unreachable engine never flips it (no false alarm).
   const missing = await domainTableMissing(dataset).catch(() => false);
   const domainTableStale = dataset.domainTableStale || missing;
+  // PROBE-BEFORE-CLAIM for the owner's lane (2026-11-29): each built layer's table, classified
+  // present / missing / denied / error AS the owner — derived at read time, never written back
+  // (see `laneLayerStates`). The UI shows a missing layer with its Rebuild action.
+  const layerState = await laneLayerStates(dataset, user);
   return NextResponse.json({
     dataset: { ...dataset, archived, goldColumns: goldOutputColumns(dataset), ...(domainTableStale ? { domainTableStale: true } : {}) },
     stages: stepperStages(dataset),
+    layerState,
   });
 }, { gate: requirePrincipal as () => Promise<CurrentUser> });
 

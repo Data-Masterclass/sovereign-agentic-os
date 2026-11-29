@@ -1031,5 +1031,9 @@
     "landedVerified": "landed · verified",
     "beforeCommit": "before commit",
     "continue": "Continue"
+  },
+  "tableMissing": {
+    "rebuild": "Rebuild {layer, select, bronze {Bronze} silver {Silver} gold {Gold} other {{layer}}}",
+    "rebuildFailed": "The {layer, select, bronze {Bronze} silver {Silver} gold {Gold} other {{layer}}} rebuild did not pass."
   }
 }

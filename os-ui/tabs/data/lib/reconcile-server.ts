@@ -3,7 +3,10 @@
  */
 import 'server-only';
 import { offlineMockAllowed, refuseOfflineMock } from '@core/kernel/offline-mock';
-import { queryToolReachable, realTrino } from '@tabs/data/lib/build/live-clients';
+import { probeLanePresence, queryToolReachable, realTrino } from '@tabs/data/lib/build/live-clients';
+import { laneFqn } from '@tabs/data/lib/store-fqn';
+import { layerStatesFrom, type LayerTableState } from '@tabs/data/lib/table-presence';
+import { LAYERS, type Layer } from '@tabs/data/lib/dataset-schema';
 import { listGovernedDatasets } from '@tabs/data/lib/store';
 import { rematerializeDomainTableLive } from '@tabs/data/lib/publish-server';
 import { reconcileDomainTables, type ReconcileReport } from '@tabs/data/lib/reconcile';
@@ -77,4 +80,29 @@ export async function domainTableMissing(d: Dataset): Promise<boolean> {
   if (!(await queryToolReachable())) return false; // engine unreachable / offline-mock: don't cry wolf
   const present = await realTrino().tableQueryable(assetTarget(d), d.domain).catch(() => true);
   return !present;
+}
+
+/**
+ * READ-TIME layer state for the single-dataset DETAIL read (2026-11-29): the registry's
+ * `versions.<layer>.built` says a layer WAS built; this asks the engine whether each built
+ * layer's table in the OWNER's lane still exists, so a catalog that lost its entries shows
+ * "missing, rebuild it" instead of a layer that looks built until a copy fails on it.
+ *
+ * Derived, never written back: the stored `built` flag stays the record of what was built (the
+ * prior-layer gates, lineage and version history read it), and an engine answer can be
+ * transient, so a probe must not rewrite the registry. Only the OWNER is probed (a personal lane
+ * is readable by its owner alone; anyone else would read `denied`, which says nothing about the
+ * table). Connected datasets have no lane. An unreachable engine returns `{}`: no state is
+ * claimed rather than a guessed one. Each layer is classified (present, missing, denied, error).
+ */
+export async function laneLayerStates(
+  d: Dataset,
+  user: { id: string; domains: string[] },
+): Promise<Partial<Record<Layer, LayerTableState>>> {
+  if (d.connected || user.id !== d.owner) return {};
+  const fqns: Partial<Record<Layer, string>> = {};
+  for (const layer of LAYERS) if (d.versions[layer].built) fqns[layer] = laneFqn(d, layer);
+  if (Object.keys(fqns).length === 0) return {};
+  if (!(await queryToolReachable())) return {};
+  return layerStatesFrom(await probeLanePresence(fqns, d.owner, user.domains));
 }

@@ -23,6 +23,7 @@ import { publishPlan } from '@tabs/data/lib/transform';
 import { scaffoldMetricYaml } from '@tabs/data/lib/metrics';
 import { governanceFor } from '@tabs/data/lib/policy/compiler';
 import type { DataBuildReport } from '@tabs/data/lib/build/orchestrate';
+import type { TablePresence } from '@tabs/data/lib/table-presence';
 
 const amir: Principal = { id: 'amir', domains: ['sales'], role: 'creator' }; // requester
 const bea: Principal = { id: 'bea', domains: ['sales'], role: 'builder' }; // approver
@@ -66,6 +67,9 @@ function fakeBuild(
       async verifyDomainTable(fqn: string, principal: string) {
         probes.push({ fqn, principal });
         return domainTableLive;
+      },
+      async probeSource(): Promise<TablePresence> {
+        return { state: 'present' };
       },
     },
   };

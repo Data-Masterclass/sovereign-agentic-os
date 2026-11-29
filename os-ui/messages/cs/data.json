@@ -1031,5 +1031,9 @@
     "landedVerified": "dorazilo · ověřeno",
     "beforeCommit": "před potvrzením",
     "continue": "Pokračovat"
+  },
+  "tableMissing": {
+    "rebuild": "Znovu sestavit vrstvu {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}}",
+    "rebuildFailed": "Nové sestavení vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} neprošlo."
   }
 }

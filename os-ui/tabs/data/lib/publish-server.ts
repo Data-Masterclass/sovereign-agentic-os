@@ -4,8 +4,12 @@
 import 'server-only';
 import { offlineMockAllowed, refuseOfflineMock } from '@core/kernel/offline-mock';
 import { buildStage } from '@tabs/data/lib/build/server';
-import { queryToolReachable, realTrino } from '@tabs/data/lib/build/live-clients';
+import { probeSourcePresence, queryToolReachable, realTrino } from '@tabs/data/lib/build/live-clients';
+import type { PublishDeps } from '@tabs/data/lib/publish';
 import { publishApprovedPromotion, rematerializeDomainTable, type PublishOutcome, type RematerializeOutcome } from '@tabs/data/lib/publish';
+
+/** Re-exported for the MCP doors, which reach the Data publish only through this server boundary. */
+export { publishRefusalError } from '@tabs/data/lib/publish';
 import { promoteAsView, ensureHydrated as ensureSettingsHydrated } from '@tabs/admin/lib/settings';
 import type { MaterializationVerifier, Principal, PromotionRequest } from '@tabs/data/lib/store';
 
@@ -34,6 +38,24 @@ const verifyDomainTable: MaterializationVerifier = async (fqn, principal) => {
 };
 
 /**
+ * The PRE-FLIGHT source probe (2026-11-29): the owner's built lane table must still exist before
+ * the publish CTAS reads it. LIVE ⇒ the real governed probe AS the acting identity, inside the
+ * promotion release. Engine unreachable ⇒ the same honesty gate as {@link verifyDomainTable}: a
+ * real deployment refuses (nothing ran); only the offline teaching flow, which has no lane to
+ * probe, lets its mock build answer.
+ */
+const probeSource: PublishDeps['probeSource'] = async (fqn, identity, releaseSchema) => {
+  if (await queryToolReachable()) return probeSourcePresence(fqn, identity, releaseSchema);
+  if (!offlineMockAllowed()) {
+    refuseOfflineMock(
+      `Cannot check the source table ${fqn}: the governed query path (query-tool → Trino) is ` +
+        'unreachable. Nothing was copied and the dataset’s tier was not changed.',
+    );
+  }
+  return { state: 'present' };
+};
+
+/**
  * The server-boundary publisher every approval surface uses for `dataset_promote`
  * (Governance queue, agent approvals, MCP `approve_promotion`): the pure
  * {@link publishApprovedPromotion} wired to the real Build runner — LIVE adapters
@@ -48,6 +70,7 @@ export async function publishPromotionLive(
   const outcome = await publishApprovedPromotion(req, approver, {
     buildPromote: (dataset, principal, write) => buildStage(dataset, 'promote', principal, write),
     verifyDomainTable,
+    probeSource,
     // Promote-as-view platform flag (default OFF): a NEW promote publishes a governed VIEW
     // over the owner's personal lane instead of a physical CTAS copy. Existing promoted
     // datasets are never migrated (their recorded `domainArtifact` decides demote/reconcile).
@@ -69,5 +92,6 @@ export async function rematerializeDomainTableLive(
   return rematerializeDomainTable(datasetId, operator, {
     buildPromote: (dataset, principal, write) => buildStage(dataset, 'promote', principal, write),
     verifyDomainTable,
+    probeSource,
   });
 }

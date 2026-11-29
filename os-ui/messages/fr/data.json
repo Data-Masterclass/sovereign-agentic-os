@@ -1031,5 +1031,9 @@
     "landedVerified": "arrivé · vérifié",
     "beforeCommit": "avant validation",
     "continue": "Continuer"
+  },
+  "tableMissing": {
+    "rebuild": "Reconstruire la couche {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}}",
+    "rebuildFailed": "La reconstruction de la couche {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} n’a pas abouti."
   }
 }

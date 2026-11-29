@@ -46,3 +46,20 @@ export function trinoSqlError(message: string): { code: typeof SQL_ERROR; hint: 
   const name = trinoSqlErrorName(message);
   return name ? { code: SQL_ERROR, hint: HINTS[name], trinoError: name } : null;
 }
+
+/**
+ * The typed refusals of a dataset layer whose Iceberg table the pre-flight probe found gone
+ * (`missing`) or unreadable for the caller (`denied`) — tabs/data/lib/table-presence.ts produces
+ * them before a publish / re-materialize runs. Defined here, in the kernel, so `structuredError`
+ * maps them without the kernel importing a tab. Both are dotted server codes, so the UI renders
+ * them from `server.data.*` in the reader's language.
+ */
+export const TABLE_MISSING_CODE = 'data.tableMissing';
+export const TABLE_DENIED_CODE = 'data.tableAccessDenied';
+
+export const TABLE_MISSING_HINT =
+  'The registry records this layer as built, but its Iceberg table is gone from the catalog. Nothing was copied. ' +
+  'Rebuild that layer first (add_dataset_version with passThrough, transform_silver, build_gold_join, or ingest_dataset for Bronze), then retry.';
+
+export const TABLE_DENIED_HINT =
+  'The table exists but the governed engine refused the read for this identity. Nothing was copied. Ask the dataset owner or a domain admin for access; a rebuild does not help.';

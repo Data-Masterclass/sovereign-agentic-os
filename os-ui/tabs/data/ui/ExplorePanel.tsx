@@ -25,6 +25,10 @@ type ColumnProfile = {
 type Profile = {
   available: boolean;
   reason?: string;
+  /** Set when the version's table is `missing` from the catalog or `denied` to this reader. */
+  layerState?: 'missing' | 'denied';
+  code?: string;
+  params?: Record<string, string>;
   layer?: Layer;
   fqn?: string;
   cached?: boolean;
@@ -74,7 +78,13 @@ function NullBar({ pct }: { pct: number }) {
  * preview. Every number comes back through the governed read path, so it is already
  * scoped + masked to what the viewer is allowed to see. No machinery on show.
  */
-export default function ExplorePanel({ datasetId, builtLayers, showPreview = true }: { datasetId: string; builtLayers: Layer[]; showPreview?: boolean }) {
+export default function ExplorePanel({ datasetId, builtLayers, showPreview = true, onRebuild }: {
+  datasetId: string;
+  builtLayers: Layer[];
+  showPreview?: boolean;
+  /** Rebuild a layer whose table is missing from the catalog (the builder's existing build door). */
+  onRebuild?: (layer: Layer) => void;
+}) {
   const t = useTranslations('data');
   const serverMsg = useServerMessage();
   const f = useFormat();
@@ -155,7 +165,14 @@ export default function ExplorePanel({ datasetId, builtLayers, showPreview = tru
       ) : null}
 
       {profile && !profile.available ? (
-        <p className="hint" style={{ marginTop: 14 }}>{profile.reason ?? t('explore.nothingYet')}</p>
+        <p className="hint" style={{ marginTop: 14 }}>
+          {serverMsg(profile, t('explore.nothingYet'), 'reason')}
+          {profile.layerState === 'missing' && profile.layer && onRebuild ? (
+            <button type="button" className="btn sm" style={{ marginLeft: 10 }} onClick={() => onRebuild(profile.layer as Layer)}>
+              {t('tableMissing.rebuild', { layer: profile.layer })}
+            </button>
+          ) : null}
+        </p>
       ) : null}
 
       {profile && profile.available ? (

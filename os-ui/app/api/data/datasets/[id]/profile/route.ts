@@ -10,6 +10,7 @@ import { builtLayerFqn } from '@tabs/data/lib/store';
 import { queryRun } from '@core/infra/governed';
 import { routeFor } from '@core/infra/trino-source';
 import type { Layer } from '@tabs/data/lib/index';
+import { refusalForError } from '@tabs/data/lib/table-presence';
 import {
   assembleProfile,
   parseDescribe,
@@ -93,15 +94,21 @@ export const GET = withRoute<{ id: string }>(async ({ user, params, req }) => {
     const describe = await queryRun(`describe ${fqn}`, principal, route);
     columns = parseDescribe(describe);
   } catch (e) {
-    // The registry knows this version, but its physical table isn't queryable
-    // yet (not materialised, or wiped). Answer calmly rather than 5xx.
+    // The registry knows this version, but its physical table isn't queryable. Answer calmly
+    // rather than 5xx, and say WHICH case it is (never the raw engine text for these two):
+    //   missing (SCHEMA_NOT_FOUND / TABLE_NOT_FOUND on this FQN) -> the coded "rebuild the layer";
+    //   denied (PERMISSION_DENIED)                               -> the coded "no read access";
+    //   anything else                                            -> the engine's own message.
+    const refusal = refusalForError(e, fqn, layer);
     return NextResponse.json({
       datasetId: id,
       name: dataset.name,
       layer,
       fqn,
       available: false,
-      reason: `This ${layer} version isn't queryable yet (${(e as Error).message}).`,
+      ...(refusal
+        ? { layerState: refusal.state, code: refusal.code, params: refusal.params, reason: refusal.error }
+        : { reason: `This ${layer} version isn't queryable yet (${(e as Error).message}).` }),
     });
   }
 

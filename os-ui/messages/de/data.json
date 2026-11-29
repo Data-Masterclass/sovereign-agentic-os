@@ -1031,5 +1031,9 @@
     "landedVerified": "gelandet · geprüft",
     "beforeCommit": "vor dem Übernehmen",
     "continue": "Weiter"
+  },
+  "tableMissing": {
+    "rebuild": "{layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}} neu bauen",
+    "rebuildFailed": "Der Neuaufbau der {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Schicht ist nicht durchgelaufen."
   }
 }

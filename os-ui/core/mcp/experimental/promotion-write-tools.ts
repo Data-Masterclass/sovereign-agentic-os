@@ -28,7 +28,7 @@ import {
 import { runQualityChecks } from '@tabs/data/lib/dq-run';
 import { DATA_CHECK_RULES, type DataCheckRule } from '@tabs/data/lib/index';
 import { queryRun } from '@core/infra/governed';
-import { publishPromotionLive } from '@tabs/data/lib/publish-server';
+import { publishPromotionLive, publishRefusalError } from '@tabs/data/lib/publish-server';
 import { enqueue, getApproval, decide, listApprovals, refreshApprovalFromMirror } from '@core/policy/approvals';
 import { canApprove } from '@core/policy/roles';
 import { canBuildStage, canPassThrough, stageArtifact } from '@tabs/data/lib/panels';
@@ -261,7 +261,13 @@ export const promotionTools: McpTool[] = [
         // APPROVING Builder (this caller) and the tier flips only on ✓. A failed
         // materialization surfaces the real error and leaves the request pending.
         const out = await publishPromotionLive(approval.payload as unknown as PromotionRequest, p);
-        if (!out.ok) fail(`Physical publish failed (tier unchanged): ${out.error}`, 502);
+        if (!out.ok) {
+          // Refused before it ran (the source layer table is missing / unreadable): typed, so the
+          // agent rebuilds the layer (or asks for access) instead of reading a raw Trino error.
+          const refusal = publishRefusalError(out);
+          if (refusal) throw refusal;
+          fail(`Physical publish failed (tier unchanged): ${out.error}`, 502);
+        }
         applied = out.dataset;
       } else {
         applied = applyApprovedFilePromotion(approval.payload as unknown as FilePromotionRequest, p);

@@ -2,6 +2,7 @@
  * Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
  */
 import { NextResponse } from 'next/server';
+import { errorBody } from '@core/kernel/server-message';
 import { withRoute } from '@core/kernel/route-server';
 import type { CurrentUser } from '@core/kernel/auth';
 import { requirePrincipal } from '@tabs/data/lib/server';
@@ -30,7 +31,13 @@ export const POST = withRoute<{ id: string }, any>(async ({ user, params, body }
   const { id } = params;
   if (body?.rematerializeOnly === true) {
     const out = await rematerializeDomainTableService(user, id);
-    return NextResponse.json({ dataset: out.dataset, domainTable: out.domainTable }, { status: out.ok ? 200 : 502 });
+    // A coded refusal (the source layer table is gone / unreadable) is the caller's state to fix,
+    // not an upstream fault: 409 + the coded envelope, so the UI renders it in the reader's language.
+    const dt = out.domainTable;
+    if (!out.ok && dt.code) {
+      return NextResponse.json({ dataset: out.dataset, domainTable: dt, ...errorBody(dt.reason ?? '', dt.code, dt.params) }, { status: 409 });
+    }
+    return NextResponse.json({ dataset: out.dataset, domainTable: dt }, { status: out.ok ? 200 : 502 });
   }
   const out = await buildGoldJoinService(user, id, {
     baseDatasetId: body?.baseDatasetId,
