@@ -170,7 +170,14 @@ From then on dev and prod are both k3s.
 - Add the server's host key to `~/.ssh/known_hosts` **after comparing its fingerprint** with the one
   installimage printed (`ssh-keyscan <ip>`, then `ssh-keygen -lf`). The bootstrap uses
   `StrictHostKeyChecking=yes` and will not connect to an unknown host.
-- Note your fixed public IP(s) for `--ssh-allow`. Port 22 is open to those ranges only.
+- Note your fixed public IP(s) for `--ssh-allow`. Port 22 is open to those ranges only. Before it
+  changes the firewall, the bootstrap checks that the address you connect from (the node's
+  `SSH_CONNECTION`, IPv4 or IPv6) is inside `--ssh-allow`, and refuses otherwise
+  (`SSH_ALLOW_LOCKOUT`). Pass `--i-know-ssh-allow` only when you come through a listed jump host.
+- `--ssh-key <path>` makes the bootstrap offer exactly that key (`-i <path> -o IdentitiesOnly=yes`).
+  The node allows **3** authentication attempts (`MaxAuthTries 3`). An SSH agent holding several
+  keys may offer the wrong ones first and get `Too many authentication failures`, so use
+  `--ssh-key` (or `IdentitiesOnly yes` in `~/.ssh/config`) rather than raising the limit.
 
 ### P4 [owner] Object Storage for the backups
 
@@ -211,8 +218,12 @@ unattended security upgrades and chrony; key-only SSH; ufw; the pinned k3s (sha2
 `letsencrypt-prod`, Velero (its BackupStorageLocation must become `Available`), and the
 `agentic-os` namespace. Every chart is pulled at its pinned version and its sha256 is checked before
 it is installed. A second run changes nothing. A node that carries another environment's marker is
-refused before anything happens (`WRONG_ENV_MARKER`). The full reference is the header of
-`scripts/bootstrap/k3s-node.sh`.
+refused before anything happens (`WRONG_ENV_MARKER`). The environment is read from **two** places:
+the label `sovereign-os/environment=<env>` that the bootstrap writes into
+`/etc/rancher/k3s/config.yaml` (readable while the API server is down), and the marker ConfigMap.
+Either one naming another env refuses. A node that runs k3s but whose env can be read from neither
+is refused too (`MARKER_UNREADABLE`): an unreachable API server never counts as "no marker". The full
+reference is the header of `scripts/bootstrap/k3s-node.sh`.
 
 ### P6 Kubeconfig, tunnel, and the base values
 
@@ -234,10 +245,38 @@ model settings and users. Export them **read-only** and keep them private:
 ```
 
 While DNS still points at STACKIT, the AX102 needs a **temporary hostname**. Put it in a private
-overlay, for example `~/.sovereign-os-secrets/hetzner-prod/values.staging-host.yaml`, with
+overlay, for example `~/.sovereign-os-secrets/hetzner-prod/values.hetzner-prod.private.yaml`, with
 `ingress.hosts.osUI`, `ingress.hosts.langfuse`, `osUI.publicUrl` and
 `langfuse.langfuse.nextauth.url` set to, for example, `next.agentic.datamasterclass.com`. **[owner]**
-Add that name at Cloudflare as an A record to the AX102's IP, DNS only.
+Add that name at Cloudflare as an A record to the AX102's IP, DNS only. `VALUES_OVERLAY` takes **one**
+file, so the off-cluster writer settings below go into the same private overlay.
+
+#### Off-cluster writers
+
+The base values are STACKIT production's, so every target outside the cluster in them belongs to
+STACKIT: the OpenSearch S3 snapshot repository and its snapshot policy, the git-bundle backups, a
+CloudNativePG WAL archive, and in Mode B the managed Postgres, OpenSearch or object storage. While
+both productions run, the AX102 must not write into any of them. Two OpenSearch clusters writing to
+one snapshot repository corrupt it. A second git-bundle writer breaks the hash chain. Two Postgres
+instances archiving to one path destroy the backups.
+
+- `deploy/envs/hetzner-prod/values.hetzner-ax102.yaml` turns `opensearchSnapshots.s3`,
+  `backup.gitBundles` and `postgres.cnpg.backup` **off** by default.
+- `scripts/lib/offsite-writers.py` runs in `deploy.sh` on **every** Hetzner deploy, the first install
+  included, before anything changes. It refuses (`OFFSITE_WRITER_REFUSED`, listing each key and
+  host) any enabled writer whose target is outside the cluster and is not Hetzner Object Storage
+  (`<location>.your-objectstorage.com`), and any managed datastore shared with STACKIT.
+- **OpenSearch's own S3 client.** If `opensearch.config["opensearch.yml"]` sets
+  `s3.client.default.endpoint` to STACKIT (it does with `deploy/overlays/opensearch-s3-snapshots.stackit.yaml`),
+  the deploy is refused even though the chart's snapshot flag is off. A *restored* OpenSearch keeps
+  its snapshot repository and snapshot-management policy in the cluster state and keeps writing to
+  wherever that client points. Fix it in the private overlay: copy the same `opensearch.yml` with
+  `s3.client.default.endpoint: <location>.your-objectstorage.com` and the region set to that location,
+  or without the `s3.client.*` lines. Replace the `opensearch-s3-keystore` Secret with a Hetzner key.
+  After a restore, also delete the restored `stackit-s3` repository and its policy in OpenSearch.
+- To turn a writer back on, point it at a Hetzner bucket in the private overlay. For example,
+  `opensearchSnapshots.s3: {enabled: true, bucket: <b>, endpointHost: nbg1.your-objectstorage.com}`
+  with its own key.
 
 ### P7 [owner] What the cluster needs besides the chart
 
@@ -253,18 +292,23 @@ Add that name at Cloudflare as an A record to the AX102's IP, DNS only.
 ### P8 Install the OS (the release gate, first install)
 
 ```bash
-VALUES_OVERLAY=~/.sovereign-os-secrets/hetzner-prod/values.staging-host.yaml \
-  scripts/release.sh --env hetzner-prod --first-install --dry-run <version>
-VALUES_OVERLAY=~/.sovereign-os-secrets/hetzner-prod/values.staging-host.yaml \
-  scripts/release.sh --env hetzner-prod --first-install <version>
+VALUES_OVERLAY=~/.sovereign-os-secrets/hetzner-prod/values.hetzner-prod.private.yaml \
+  scripts/release.sh --env hetzner-prod --first-install --dry-run <new version>
+VALUES_OVERLAY=~/.sovereign-os-secrets/hetzner-prod/values.hetzner-prod.private.yaml \
+  scripts/release.sh --env hetzner-prod --first-install <new version>
 ```
 
-`<version>` is a version STACKIT production already runs or that passed dev. `release.sh` checks CI
-on main, dev green for that SHA, and the digest dev recorded. It then runs `deploy.sh --env
-hetzner-prod --first-install`, which:
+**Which version.** The first Hetzner release is normally a **new** version cut from the current
+`main`. It goes through the same gates as any release: CI green on the push, dev green for that
+SHA, and the digest dev recorded. To install exactly the version STACKIT production runs instead,
+check out that version's commit and pass `--sha <its commit>`. The tag `os-ui-v<version>` already
+points at that commit, so `release.sh` resumes it rather than creating a new tag. Its dev-green run
+must still be on record. `release.sh` then runs `deploy.sh --env hetzner-prod --first-install`, which:
 
-- installs once, from `values.base.yaml` and `values.hetzner-ax102.yaml`;
-- refuses the flag once a release exists (`FIRST_INSTALL_REFUSED`);
+- installs once, from `values.base.yaml`, `values.hetzner-ax102.yaml` and the private overlay;
+- refuses the flag once a release exists (`FIRST_INSTALL_REFUSED`). Helm's own release Secrets
+  are read explicitly, and a failed read is a refusal, never "no release";
+- refuses any off-cluster writer that does not point at Hetzner (above);
 - runs the capacity gate against the AX102 budget, and checks that the node's
   `node.kubernetes.io/instance-type` label says `ax102`;
 - has no data to back up yet, so instead of the backup it requires Velero's BackupStorageLocation to
@@ -392,6 +436,15 @@ An outline. Every step is reviewed live in stage B before it is repeated for rea
 | 443/tcp | anywhere | the OS |
 | 6443/tcp | **nowhere** (explicit `deny`) | the API server: SSH tunnel only |
 | pod/service ranges 10.42/16, 10.43/16 | to the host and forwarded | k3s pod networking and the host-port DNAT |
+| NodePorts 30000–32767 | loopback only (`nodeport-addresses=127.0.0.1/32`; with a Hetzner LB also 10.0.0.0/8) | see below |
+
+**Forwarded traffic bypasses ufw's INPUT rules.** A host port or a NodePort is DNAT'ed to a pod
+*before* the packet reaches INPUT, so it is judged by the FORWARD chain, where the route rule to the
+pod network lets it through. ufw alone therefore cannot close a NodePort. That is why kube-proxy
+binds NodePorts to loopback (k3s `kube-proxy-arg`), and why the only host ports are ingress-nginx's
+80 and 443. The real-k3s smoke checks that a NodePort answers on 127.0.0.1 and not on the
+runner's address. A workload that asks for a `hostPort` is refused in `agentic-os` on hetzner-dev
+(`baseline`), and shows up as a warning and audit event on hetzner-prod.
 
 On Cloud the Hetzner firewall (`deploy/envs/hetzner-dev/main.tf`) enforces the same rules in front
 of the server, and ufw enforces them again on it.
@@ -429,7 +482,10 @@ before ordering. For comparison, STACKIT dev is about €416 a month
   - the k3s config and Pod Security;
   - checksum refusals for k3s and charts;
   - idempotency;
-  - the refusal of a wrong marker, locally and over SSH;
+  - the refusal of a wrong marker, locally and over SSH, from the offline config label too (an API that
+    is down is never "no marker");
+  - the SSH-allowlist lockout check (IPv4 and IPv6) and `--ssh-key`;
+  - NodePorts bound to loopback;
   - the RAID checks;
   - the Cloud CCM wiring;
   - secrets only from files and stdin.
@@ -438,7 +494,9 @@ before ordering. For comparison, STACKIT dev is about €416 a month
 - `scripts/tests/deploy-capacity-gate.test.sh`, the real `deploy.sh` with a faked cluster:
   - hetzner-prod layers the AX102 profile, gates against its budget and checks the flavour;
   - the backup gate;
-  - `--first-install`, and its refusals;
+  - `--first-install`, and its refusals (Helm release Secrets read explicitly, an unreadable list refused);
+  - the off-cluster writer guard on every hetzner-prod deploy (STACKIT targets refused, Hetzner
+    Object Storage accepted, STACKIT production not subject to it);
   - STACKIT production unchanged.
 - The job `hetzner-target` in `ci.yml`:
   - shellcheck;
@@ -451,6 +509,7 @@ before ordering. For comparison, STACKIT dev is about €416 a month
   - Pod Security refusing a privileged pod;
   - secrets encryption, max-pods, no traefik or servicelb;
   - 6443 denied;
+  - a NodePort answering on loopback only;
   - a second run that changes nothing;
   - the refusal as another env.
 

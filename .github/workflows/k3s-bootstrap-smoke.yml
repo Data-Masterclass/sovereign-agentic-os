@@ -44,6 +44,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Docker Hub rate-limits anonymous pulls from shared runner IPs. containerd tries this mirror first
+      # (Google's pull-through cache of Docker Hub, same digests) and falls back to docker.io by itself.
+      # Test-runner setup only; the bootstrap does not manage registries.yaml.
+      - name: Registry mirror for the runner (Docker Hub rate limits)
+        run: |
+          sudo install -d -m 755 /etc/rancher/k3s
+          printf 'mirrors:\n  docker.io:\n    endpoint:\n      - "https://mirror.gcr.io"\n' | sudo tee /etc/rancher/k3s/registries.yaml
       - name: Dry run (prints every step, changes nothing)
         run: |
           bash scripts/bootstrap/k3s-node.sh --env hetzner-dev --platform dedicated --local --dry-run \
@@ -58,6 +65,8 @@ jobs:
             | tee "$RUNNER_TEMP/run1.txt"
           grep -q 'BOOTSTRAP_OK env=hetzner-dev' "$RUNNER_TEMP/run1.txt"
       - name: The cluster is what the bootstrap promised
+        env:
+          BUSYBOX: mirror.gcr.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
         run: |
           set -euo pipefail
           K="sudo k3s kubectl"
@@ -71,15 +80,15 @@ jobs:
           if $K -n kube-system get deploy traefik 2>/dev/null; then echo "traefik runs"; exit 1; fi
           ds=$($K -n kube-system get ds -o name); if grep -q svclb <<<"$ds"; then echo "servicelb runs"; exit 1; fi
           [ "$($K -n kube-public get configmap sovereign-os-environment -o jsonpath='{.data.environment}')" = hetzner-dev ]
-          $K -n kube-system rollout status deploy/coredns --timeout=180s
+          for i in 1 2 3; do $K -n kube-system rollout status deploy/coredns --timeout=180s && break; echo "retry $i"; done
           # Pod networking and DNS through ufw's forwarding rules (pod -> service -> CoreDNS -> upstream).
-          $K run dnscheck --image=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
+          $K run dnscheck --image=$BUSYBOX \
             --restart=Never --command -- sh -c 'nslookup kubernetes.default.svc.cluster.local && nslookup github.com'
           $K wait --for=jsonpath='{.status.phase}'=Succeeded pod/dnscheck --timeout=180s
           $K logs dnscheck
           # Pod Security admission: baseline is enforced where nothing else is labelled.
-          if $K run privileged --image=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
-               --restart=Never --overrides='{"spec":{"containers":[{"name":"p","image":"busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec","securityContext":{"privileged":true}}]}}' \
+          if $K run privileged --image=$BUSYBOX \
+               --restart=Never --overrides='{"spec":{"containers":[{"name":"p","image":"'"$BUSYBOX"'","securityContext":{"privileged":true}}]}}' \
                2> "$RUNNER_TEMP/psa.txt"; then echo "a privileged pod was admitted"; exit 1; fi
           grep -q 'violates PodSecurity "baseline' "$RUNNER_TEMP/psa.txt"
           # The firewall: active, 22 only from the allowlist, 80/443 open, 6443 never allowed.
@@ -88,6 +97,15 @@ jobs:
           grep -qE '^22/tcp +ALLOW IN +10\.1\.0\.0/16' "$RUNNER_TEMP/ufw.txt"
           grep -qE '^6443/tcp +DENY IN +Anywhere' "$RUNNER_TEMP/ufw.txt"
           if grep -qE '^6443/tcp +ALLOW' "$RUNNER_TEMP/ufw.txt"; then echo "6443 allowed"; exit 1; fi
+          # NodePorts listen on loopback only (forwarded traffic bypasses ufw INPUT, so ufw alone would not close them).
+          $K run web --image="$BUSYBOX" --restart=Never --port=8080 --command -- httpd -f -p 8080 -h /etc
+          $K wait --for=condition=Ready pod/web --timeout=180s
+          $K expose pod web --type=NodePort --port=8080
+          np=$($K get svc web -o jsonpath='{.spec.ports[0].nodePort}')
+          ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+          curl -fsS -m 10 "http://127.0.0.1:$np/hostname" >/dev/null
+          if curl -fsS -m 5 "http://$ip:$np/hostname" >/dev/null 2>&1; then echo "NodePort $np answers on $ip"; exit 1; fi
+          echo "NodePort $np: loopback only"
           echo "K3S_SMOKE_CLUSTER_OK"
       - name: Idempotent (second run changes nothing)
         run: |

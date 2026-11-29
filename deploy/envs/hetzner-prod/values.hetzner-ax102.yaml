@@ -26,3 +26,20 @@ opensearch:
   # so OpenSearch needs no privileged init container (as on dev: values.dev.yaml).
   sysctlInit:
     enabled: false
+
+# OFF-CLUSTER WRITERS OFF BY DEFAULT (docs/ops/install-hetzner.md "Off-cluster writers"). The base values are
+# STACKIT production's own, so every backup target in them is a STACKIT bucket. While both productions run, the
+# AX102 must not write there: two OpenSearch clusters in one snapshot repository corrupt it, and a second writer
+# breaks the git-bundle hash chain. scripts/lib/offsite-writers.py refuses every hetzner-prod deploy that would
+# still write outside the cluster to anything but Hetzner Object Storage. To turn one back on, point it at a
+# Hetzner bucket (<location>.your-objectstorage.com) in a private VALUES_OVERLAY.
+opensearchSnapshots:
+  s3:
+    enabled: false
+backup:
+  gitBundles:
+    enabled: false
+postgres:
+  cnpg:
+    backup:
+      enabled: false

@@ -85,7 +85,8 @@ stub k3s "$LOGLINE"'
 [ "$1" = kubectl ] || exit 0
 shift 3; all="$*"
 case $all in
-  *"get --raw /readyz"*|*"wait --for=condition=Ready"*) exit 0 ;;
+  *"get --raw /readyz"*) [ -z "${FAKE_API_DOWN:-}" ] ;;
+  *"wait --for=condition=Ready"*) exit 0 ;;
   *"get configmap sovereign-os-environment"*) cat "$FAKE_DIR/marker" 2>/dev/null; exit 0 ;;
   *"allocatable.pods"*) echo 250 ;;
   *"get deploy traefik"*) exit 1 ;;
@@ -99,7 +100,9 @@ esac'
 # ssh: log argv, keep stdin (only the copy commands read it), answer the read-only probe.
 stub ssh 'echo "ssh $*" >> "$FAKE_LOG"
 case "$*" in
-  *"/etc/os-release"*) echo "os=${FAKE_OS:-ubuntu-24.04}"; echo "marker=${FAKE_REMOTE_MARKER:-}" ;;
+  *"/etc/os-release"*) echo "os=${FAKE_OS:-ubuntu-24.04}"; echo "client=${FAKE_CLIENT-198.51.100.7}"
+                       echo "cfg=${FAKE_REMOTE_CFG:-}"; echo "k3s=${FAKE_REMOTE_K3S:-no}"
+                       echo "api=${FAKE_REMOTE_API:-down}"; echo "marker=${FAKE_REMOTE_MARKER:-}" ;;
   *"cat > "*) cat >> "$FAKE_DIR/ssh-stdin" ;;
   *"tar -C"*) cat > /dev/null ;;
 esac'
@@ -189,6 +192,7 @@ check "k3s: traefik disabled" "- traefik" "$CFG"
 check "k3s: servicelb disabled" "- servicelb" "$CFG"
 check "k3s: secrets encryption at rest" "secrets-encryption: true" "$CFG"
 check "k3s: max pods" "max-pods=250" "$CFG"
+check "k3s: NodePorts on loopback only (DNAT bypasses ufw INPUT)" '"nodeport-addresses=127.0.0.1/32"' "$CFG"
 check "k3s: Pod Security admission config" "admission-control-config-file=/etc/rancher/k3s/pod-security.yaml" "$CFG"
 check "k3s: dedicated node labels its flavour" "node.kubernetes.io/instance-type=ax102" "$CFG"
 absent "k3s: no external cloud provider on dedicated" "cloud-provider=external" "$CFG"
@@ -236,7 +240,7 @@ rc_is "the twin: a node already marked hetzner-prod passes the preflight" 0
 
 echo "== over SSH: the probe refuses a wrongly marked node before shipping anything"
 new_root
-FAKE_REMOTE_MARKER=dev boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+FAKE_REMOTE_K3S=yes FAKE_REMOTE_API=ok FAKE_REMOTE_MARKER=dev boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
 rc_is "NEGATIVE TWIN: a remote node marked dev is refused" 1
 check "with the reason" "WRONG_ENV_MARKER: root@203.0.113.10 is marked environment=dev" "$out"
 absent "nothing was copied to it" "tar -C" "$log"
@@ -250,6 +254,49 @@ check "the script runs on the node with --local" "bash /root/sovereign-os-bootst
 check "the Velero key reached the node over stdin" "$SECRET_VALUE" "$(cat "$FAKE_DIR/ssh-stdin")"
 absent "but never on an ssh command line" "$SECRET_VALUE" "$log"
 check "the node's copy of the secrets is deleted afterwards" "rm -rf /root/sovereign-os-bootstrap/secrets" "$log"
+
+FAKE_REMOTE_K3S=yes FAKE_REMOTE_API=down FAKE_REMOTE_CFG=hetzner-dev boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: API down, but the node's k3s config says hetzner-dev: refused" 1
+check "from the offline label" "labelled sovereign-os/environment=hetzner-dev in /etc/rancher/k3s/config.yaml" "$out"
+absent "nothing was copied" "tar -C" "$log"
+FAKE_REMOTE_K3S=yes FAKE_REMOTE_API=down boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: k3s installed, API down, no label: unreadable is refused, never 'no marker'" 1
+check "named" "MARKER_UNREADABLE" "$out"
+absent "nothing was copied" "tar -C" "$log"
+FAKE_REMOTE_K3S=yes FAKE_REMOTE_API=down FAKE_REMOTE_CFG=hetzner-prod boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "the twin: API down but labelled hetzner-prod — this env, the bootstrap goes on" 0
+
+echo "== over SSH: the operator must stay inside --ssh-allow"
+FAKE_CLIENT=192.0.2.99 boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: a source address outside --ssh-allow is refused (the firewall would lock it out)" 1
+check "named" "SSH_ALLOW_LOCKOUT: you reach root@203.0.113.10 from 192.0.2.99" "$out"
+absent "nothing was copied" "tar -C" "$log"
+FAKE_CLIENT=192.0.2.99 boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes --i-know-ssh-allow "${COMMON[@]}"
+rc_is "--i-know-ssh-allow overrides it explicitly" 0
+FAKE_CLIENT=2001:db8:0:1::5 boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "an IPv6 source inside an allowed /48 passes" 0
+check "and says so" "your source 2001:db8:0:1::5 is inside --ssh-allow" "$out"
+FAKE_CLIENT='' boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: an unknown source address is refused, not assumed fine" 1
+printf 'k\n' > "$TMP/id_test"
+boot --env hetzner-prod --platform dedicated --ssh root@203.0.113.10 --yes --ssh-key "$TMP/id_test" "${COMMON[@]}"
+check "--ssh-key offers only that key" "-i $TMP/id_test -o IdentitiesOnly=yes" "$log"
+
+echo "== locally: an unreadable API never counts as 'no marker'"
+new_root; mkdir -p "$ROOT/usr/local/bin" "$ROOT/etc/rancher/k3s"; printf x > "$ROOT/usr/local/bin/k3s"; chmod +x "$ROOT/usr/local/bin/k3s"
+printf 'node-label:\n  - "sovereign-os/environment=hetzner-dev"\n' > "$ROOT/etc/rancher/k3s/config.yaml"
+cp "$ROOT/etc/rancher/k3s/config.yaml" "$TMP/cfg-before"
+FAKE_API_DOWN=1 boot --env hetzner-prod --platform dedicated --local --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: API down + another env in config.yaml: refused" 1
+check "named" "WRONG_ENV_MARKER: this node is labelled sovereign-os/environment=hetzner-dev" "$out"
+absent "no ufw reset" "ufw " "$log"
+absent "no k3s restart" "systemctl" "$log"
+holds "config.yaml untouched" cmp -s "$TMP/cfg-before" "$ROOT/etc/rancher/k3s/config.yaml"
+rm "$ROOT/etc/rancher/k3s/config.yaml"
+FAKE_API_DOWN=1 boot --env hetzner-prod --platform dedicated --local --yes "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: k3s installed, API down, no label: refused" 1
+check "named" "MARKER_UNREADABLE" "$out"
+absent "no change at all" "ufw " "$log"
 
 echo "== the RAID 1 check (dedicated)"
 new_root; sed -i.bak 's/\[UU\]/[U_]/' "$ROOT/proc/mdstat"
@@ -316,6 +363,7 @@ check "the CSI driver is installed" "hcloud-csi" "$log"
 check "local-path stops being the default" "annotate storageclass local-path storageclass.kubernetes.io/is-default-class=false" "$log"
 check "the load-balancer values are layered" "ingress-nginx-values.hetzner-lb.yaml" "$log"
 check "the LB sits in the server's location" "load-balancer\\.hetzner\\.cloud/location=fsn1" "$log"
+check "with an LB, NodePorts listen on loopback and the private network only" '"nodeport-addresses=127.0.0.1/32,10.0.0.0/8"' "$(cat "$ROOT/etc/rancher/k3s/config.yaml")"
 
 finish k3s-node-bootstrap.test.sh || exit 1
 echo "K3S_NODE_BOOTSTRAP_TESTS_OK"

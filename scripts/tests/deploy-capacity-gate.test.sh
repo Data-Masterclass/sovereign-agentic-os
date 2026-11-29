@@ -52,6 +52,11 @@ case "$*" in *"get secrets -o json"*|*"get pods -o json"*) echo '{"items":[]}' ;
 case "$*" in *"get configmap sovereign-os-environment"*) printf '%s' "${FAKE_MARKER:-}" ;; esac
 case "$*" in *"get nodes"*) printf '%s' "${FAKE_FLAVOUR:-}" ;; esac
 case "$*" in *"backupstoragelocations"*) printf '%s' "${FAKE_BSL:-}" ;; esac
+# --first-install asks Helm's release Secrets directly: FAKE_HELM_SECRETS lists them, FAKE_HELM_SECRET_ERR fails the read.
+case "$*" in *"get secret -l owner=helm"*)
+  [ -z "${FAKE_HELM_SECRET_ERR:-}" ] || { echo 'Error from server (Forbidden): secrets is forbidden' >&2; exit 1; }
+  printf '%s' "${FAKE_HELM_SECRETS:-}" ;;
+esac
 # The gateway preflight execs scripts/gateway/gateway_live.py in the gateway pod: answer with a fixture.
 case "$*" in *" exec deploy/agentic-os-litellm "*) [ -n "${FAKE_GATEWAY_JSON:-}" ] && cat "$FAKE_GATEWAY_JSON" ;; esac
 # FAKE_LITELLM_GET=notfound|forbidden: how `get deploy agentic-os-litellm` fails (first install vs no access).
@@ -210,6 +215,45 @@ rc_is "NEGATIVE TWIN: no base values file exits 1" 1
 check "named" "HETZNER_PROD_BASE_VALUES_MISSING" "$out"
 out=$(cd "$T" && PATH="$BIN:$PATH" DEPLOY_REGISTRY_PROBE="$BIN/probe" bash scripts/deploy.sh --env prod --first-install --from-registry 9.9.9-test 2>&1); rc=$?
 rc_is "NEGATIVE TWIN: --first-install is refused for STACKIT prod" 2
+
+FAKE_HELM_SECRETS=secret/sh.helm.release.v1.agentic-os.v3 FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: Helm release Secrets without readable history still refuse --first-install" 1
+check "named" "FIRST_INSTALL_REFUSED" "$out"
+absent "no helm upgrade" "helm upgrade" "$log"
+FAKE_HELM_SECRET_ERR=1 FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: an unreadable release list is a refusal, never 'no release'" 1
+check "named" "cannot tell whether agentic-os exists" "$out"
+absent "no helm upgrade" "helm upgrade" "$log"
+
+echo "== off-cluster writers: hetzner-prod never writes into STACKIT's storage"
+# STACKIT production's own backup targets (deploy/overlays/opensearch-s3-snapshots.stackit.yaml style).
+{ cat "$TMP/live-ok.yaml"
+  printf 'opensearchSnapshots:\n  enabled: true\n  s3:\n    enabled: true\n    bucket: prod-os\n    endpointHost: object.storage.eu01.onstackit.cloud\n'
+  printf 'backup:\n  gitBundles:\n    enabled: true\n    bucket: prod-git\n'
+} > "$TMP/base-stackit-backups.yaml"
+FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base-stackit-backups.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+check "STACKIT's snapshot + git-bundle targets are switched off by the AX102 profile: the install goes on" "OFFSITE_WRITERS_OK" "$out"
+check "and reaches helm upgrade" "helm upgrade" "$log"
+{ cat "$TMP/live-ok.yaml"; printf 'langfuse:\n  s3:\n    endpoint: https://object.storage.eu01.onstackit.cloud\n'; } > "$TMP/base-stackit-langfuse.yaml"
+FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base-stackit-langfuse.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: a writer still pointed at STACKIT stops the first install" 1
+check "it names the key and the host" "langfuse.s3.endpoint = object.storage.eu01.onstackit.cloud" "$out"
+absent "before any helm upgrade" "helm upgrade" "$log"
+absent "and before the capacity gate" "capacity gate" "$out"
+printf 'langfuse:\n  s3:\n    endpoint: https://nbg1.your-objectstorage.com\n' > "$TMP/hz-langfuse.yaml"
+FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base-stackit-langfuse.yaml VALUES_OVERLAY=$TMP/hz-langfuse.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+check "the twin: the same writer pointed at Hetzner Object Storage passes" "OFFSITE_WRITERS_OK" "$out"
+{ cat "$TMP/live-ok.yaml"; printf 'opensearch:\n  config:\n    opensearch.yml: |\n      path.repo: ["/usr/share/opensearch/snapshots"]\n      s3.client.default.endpoint: object.storage.eu01.onstackit.cloud\n'; } > "$TMP/live-os-client.yaml"
+FAKE_HISTORY='[{"revision": 7}]' deploy_hz "$TMP/live-os-client.yaml"
+rc_is "NEGATIVE TWIN: every hetzner-prod deploy (not only the first) refuses OpenSearch's S3 client on STACKIT" 1
+check "named" "opensearch.config.opensearch.yml s3.client.*.endpoint = object.storage.eu01.onstackit.cloud" "$out"
+absent "no backup, no upgrade" "backup" "$log"
+{ cat "$TMP/live-ok.yaml"; printf 'postgres:\n  enabled: false\n  external:\n    host: pg.flex.eu01.onstackit.cloud\n'; } > "$TMP/live-managed-pg.yaml"
+FAKE_HISTORY='[{"revision": 7}]' deploy_hz "$TMP/live-managed-pg.yaml"
+rc_is "NEGATIVE TWIN: a managed Postgres shared with STACKIT is refused" 1
+check "named" "postgres.external.host = pg.flex.eu01.onstackit.cloud" "$out"
+deploy "$TMP/live-os-client.yaml"
+absent "STACKIT production is not subject to the Hetzner writer guard" "off-cluster writers" "$out"
 
 echo "== STACKIT production is unchanged by the Hetzner target"
 deploy "$TMP/live-ok.yaml"
