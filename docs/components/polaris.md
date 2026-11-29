@@ -1,8 +1,9 @@
 # Polaris — Iceberg REST catalog
 
 **What it is:** Apache Polaris (Apache 2.0) — the **Iceberg REST catalog** for the lakehouse.
-Manages table metadata; data files live on object storage (MinIO locally / STACKIT Object
-Storage in prod). Deployed as the production catalog service.
+Manages table metadata; data files live on object storage: the bundled MinIO on the laptop, dev and
+production today ([`minio.md`](minio.md); SeaweedFS is on trial to replace it), or STACKIT Object Storage on the
+managed STACKIT profile (`values.stackit-managed.yaml`). Deployed as the production catalog service.
 
 ## Access (API)
 ```bash
@@ -18,8 +19,11 @@ curl http://localhost:8181/api/catalog/v1/oauth/tokens \
 
 ## How it fits
 - **Central Trino** reads/writes/maintains Iceberg tables through the Polaris REST catalog (OAuth2).
-  Locally Trino uses static S3 creds (Polaris S3 credential vending needs AWS STS, absent locally).
-- On STACKIT (S3 with STS), Polaris vends scoped credentials to clients directly (vended-credentials).
+  With the bundled MinIO (chart default `vendedCredentials: false`) Trino uses static S3 credentials, because
+  that setup has no STS for Polaris' credential vending.
+- The managed STACKIT profile sets `vendedCredentials: true` (`values.stackit-managed.yaml`): Polaris vends scoped
+  credentials to clients. The SeaweedFS trial tests vending against SeaweedFS's own STS on a separate trial catalog
+  ([`seaweedfs.md`](seaweedfs.md)).
 
 ## FAQ
 **Q: Persistence?** `relational-jdbc` by default, on every profile: the catalog metadata (the
@@ -45,5 +49,5 @@ bootstrap admin tool: 768Mi → 384Mi heap (verified: `-XX:MaxRAMPercentage=50.0
 Limits: 1Gi chart default (production), 768Mi on the laptop and dev overlays.
 **Q: A hook failed with "Unable to find warehouse lakehouse"?** See
 [`docs/runbooks/failed-install-hooks.md`](../runbooks/failed-install-hooks.md).
-**Q: Why two catalog paths?** See the query-tool doc — the SeaweedFS/MinIO local stand-in has
+**Q: Why two catalog paths?** See the query-tool doc — the bundled MinIO store has
 no STS for credential vending, so reads/writes use static-cred FileIO via the SQL catalog.
