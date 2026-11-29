@@ -90,7 +90,7 @@ export async function domainTableMissing(d: Dataset): Promise<boolean> {
  *
  * Derived, never written back: the stored `built` flag stays the record of what was built (the
  * prior-layer gates, lineage and version history read it), and an engine answer can be
- * transient, so a probe must not rewrite the registry. Only the OWNER is probed (a personal lane
+ * transient, so a probe must not rewrite the registry. Only a PERSONAL dataset's OWNER is probed (a personal lane
  * is readable by its owner alone; anyone else would read `denied`, which says nothing about the
  * table). Connected datasets have no lane. An unreachable engine returns `{}`: no state is
  * claimed rather than a guessed one. Each layer is classified (present, missing, denied, error).
@@ -99,7 +99,11 @@ export async function laneLayerStates(
   d: Dataset,
   user: { id: string; domains: string[] },
 ): Promise<Partial<Record<Layer, LayerTableState>>> {
-  if (d.connected || user.id !== d.owner) return {};
+  // A GOVERNED dataset is served from its domain copy (probed by `domainTableMissing`), and may
+  // legitimately have no lane at all (seeded straight into the domain schema): probing its lane
+  // would cry "missing" over tables nobody reads. Its lane source is checked where it matters —
+  // the publish / re-materialize pre-flight.
+  if (d.connected || d.tier !== 'dataset' || user.id !== d.owner) return {};
   const fqns: Partial<Record<Layer, string>> = {};
   for (const layer of LAYERS) if (d.versions[layer].built) fqns[layer] = laneFqn(d, layer);
   if (Object.keys(fqns).length === 0) return {};
