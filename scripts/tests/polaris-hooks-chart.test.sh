@@ -8,7 +8,10 @@
 #     run-java.sh), on the server AND the bootstrap admin tool;
 #   - northpeak-marts-init ensures the `lakehouse` catalog itself before it uses it;
 #   - every hook Job of this chart (not the subcharts') keeps a FAILED run inspectable: Helm deletes
-#     it only on success (before-hook-creation,hook-succeeded) and no TTL deletes it behind Helm's back.
+#     it only on success (before-hook-creation,hook-succeeded) and no TTL deletes it behind Helm's back;
+#   - the catalog-recovery hook (incident 2026-11-29): on by default, after polaris-catalog-init and before every
+#     hook that creates tables, restricted pod security, secrets by secretKeyRef only, dry-run and cutoff values,
+#     the script in its ConfigMap byte-identical to files/polaris/recover_catalog.py, off when disabled.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 . scripts/tests/assert.sh
@@ -48,6 +51,22 @@ elif what == "hooks":
         if "ttlSecondsAfterFinished" in d["spec"]: bad.append(d["metadata"]["name"] + ": ttlSecondsAfterFinished")
         if pol != {"before-hook-creation", "hook-succeeded"}: bad.append(d["metadata"]["name"] + ": delete policy " + ",".join(sorted(pol)))
     print(n, "|", "; ".join(bad))
+elif what == "recover":
+    j = obj("Job", "polaris-catalog-recover"); cm = obj("ConfigMap", "polaris-catalog-recover")
+    if not j: print("<absent>", "cm" if cm else "nocm"); sys.exit()
+    a = j["metadata"]["annotations"]; s = j["spec"]["template"]["spec"]; c = s["containers"][0]
+    w = lambda n: int((obj("Job", n) or {"metadata": {"annotations": {"helm.sh/hook-weight": "999"}}})["metadata"]["annotations"]["helm.sh/hook-weight"])
+    me = int(a["helm.sh/hook-weight"])
+    order = me > w("polaris-catalog-init") and me < w("dbt-build") and me < w("northpeak-marts-init")
+    sc, psc = c["securityContext"], s["securityContext"]
+    pss = (psc.get("runAsNonRoot") is True and psc.get("seccompProfile", {}).get("type") == "RuntimeDefault"
+           and sc.get("allowPrivilegeEscalation") is False and sc.get("capabilities", {}).get("drop") == ["ALL"]
+           and sc.get("readOnlyRootFilesystem") is True and s.get("automountServiceAccountToken") is False)
+    plain = [e["name"] for e in c["env"] if e["name"] in ("BOOTSTRAP_CREDS", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY") and "valueFrom" not in e]
+    same = cm and cm["data"]["recover_catalog.py"] == open("charts/sovereign-agentic-os/files/polaris/recover_catalog.py").read()
+    print(a["helm.sh/hook"], "order=%s" % order, "pss=%s" % pss, "plain=%s" % (",".join(plain) or "none"),
+          "script=%s" % bool(same), "dry=%s" % env(c, "RECOVER_DRY_RUN"), "before=%s" % (env(c, "RECOVER_WRITTEN_BEFORE") or "-"),
+          "component=%s" % j["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"])
 PY
 }
 
@@ -97,4 +116,28 @@ for prof in default "-f values.dev.yaml" "-f values.stackit-managed.yaml" "--set
   holds "[$prof] every hook Job: deleted only on success, no TTL" [ -z "$(printf '%s' "${res#*|}" | tr -d ' ')" ]
   [ -z "$(printf '%s' "${res#*|}" | tr -d ' ')" ] || echo "     ${res#*|}"
 done
+for prof in default "-f values.local.yaml" "-f values.dev.yaml" "-f values.stackit-managed.yaml"; do
+  [ "$prof" = default ] && r || r $prof
+  res=$(q recover)
+  check "[$prof] catalog recovery runs on install and upgrade" "post-install,post-upgrade " "$res "
+  check "[$prof]   after polaris-catalog-init, before dbt-build and marts-init" "order=True" "$res"
+  check "[$prof]   restricted pod security" "pss=True" "$res"
+  check "[$prof]   credentials only by secretKeyRef" "plain=none" "$res"
+  check "[$prof]   the ConfigMap carries files/polaris/recover_catalog.py unchanged" "script=True" "$res"
+  check "[$prof]   applies by default, cutoff = catalog createTimestamp" "dry=false before=- component=polaris-recover" "$res"
+done
+r --set polaris.catalogRecovery.dryRun=true --set polaris.catalogRecovery.writtenBefore=2026-11-28T00:00:00Z
+check "dry run and an explicit cutoff are values" "dry=true before=2026-11-28T00:00:00Z" "$(q recover)"
+r --set polaris.catalogRecovery.writtenBefore=2026-11-28
+rc_is "a cutoff without time and zone fails the render" 1
+check "  saying what is expected" "RFC 3339" "$err"
+r --set polaris.catalogRecovery.enabled=false
+check "disabled: neither the Job nor its ConfigMap renders (the rollback)" "<absent> nocm" "$(q recover)"
+r -f values.dev.yaml
+check "the pod (component polaris-recover) is admitted by Polaris and object storage" "object-storage-allow-callers polaris-allow-callers" "$(python3 -c "
+import yaml
+d=[x for x in yaml.safe_load_all(open('$T/r.yaml')) if x]
+n=[x for x in d if x['kind']=='NetworkPolicy' and x['metadata']['name'] in ('polaris-allow-callers','object-storage-allow-callers')]
+print(' '.join(sorted(x['metadata']['name'] for x in n if 'polaris-recover' in yaml.safe_dump(x))))
+")"
 finish polaris-hooks-chart && echo POLARIS_HOOKS_CHART_OK

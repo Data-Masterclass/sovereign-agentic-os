@@ -1932,6 +1932,22 @@ polaris:
   catalog:
     name: lakehouse
     baseLocation: s3://lakehouse/wh
+  # CATALOG RECOVERY (incident 2026-11-29; docs/ops/install.md "Upgrading an install that ran Polaris in-memory").
+  # Installs that ran `in-memory` before relational-jdbc became the default start the upgrade with an EMPTY JDBC
+  # catalog while their Iceberg tables are still in the bucket. The post-install/post-upgrade hook
+  # `polaris-catalog-recover` (after polaris-catalog-init, before dbt-build and marts-init) registers each table dir
+  # under catalog.baseLocation that is missing from the catalog at its newest metadata file, through Polaris'
+  # registerTable. It never drops, overwrites or re-points a registered table; dirs without metadata, duplicate names
+  # and inconsistent metadata are skipped and reported. Only tables last written BEFORE the cutoff are registered:
+  # by default the catalog's createTimestamp, because a table written after it and now absent was dropped from this
+  # catalog (a drop without purge keeps the files) and must stay dropped. Rollback: `enabled: false`.
+  catalogRecovery:
+    enabled: true
+    # true: only GET/LIST — logs what it would register and writes nothing.
+    dryRun: false
+    # RFC 3339 (e.g. "2026-11-28T00:00:00Z"); empty = the catalog's createTimestamp. Set it only when you know when
+    # your install switched to relational-jdbc and the default is wrong for you.
+    writtenBefore: ""
   # PURGE (delete domain only) — OFF BY DEFAULT. Switch it ON only for an announced delete window
   # (`--set polaris.purge.enabled=true`), run the delete, then switch it OFF again in the next
   # release. This is the DELETE WINDOW: while it is off, deleting a domain that holds ANY artifact

@@ -30,7 +30,8 @@
     opa :8181            web-fetch (tool decisions), trino (access control), opa-reassert-principals
     trino :8080          query-tool, the Dagster code location and its run pods (dbt-trino, dlt),
                          dbt (dbt-build Job), marts-init
-    polaris :8181/:8182  trino, data-runner, marts-init, polaris-init, polaris-purge (delete domain:
+    polaris :8181/:8182  trino, data-runner, marts-init, polaris-init, polaris-recover (catalog recovery hook),
+                         polaris-purge (delete domain:
                          its own principal and catalog role, when lakehouse purge is on),
                          seaweedfs-trial (only with objectStorage.seaweedfs.trial.enabled)
     postgres :5432       Polaris (relational-jdbc metastore: server and its bootstrap initContainers),
@@ -38,7 +39,7 @@
                          worker), LiteLLM (proxy, migrations), pg-dump, postgres-reconcile,
                          os-governance-bootstrap, os-governance-migrate; CNPG: the operator namespace and the instances
     object storage :9000 trino, polaris, data-runner, Langfuse (web, worker), marts-init,
-                         polaris-init, object-storage-init, pg-dump, OpenSearch (snapshot repo)
+                         polaris-init, polaris-recover, object-storage-init, pg-dump, OpenSearch (snapshot repo)
     seaweedfs :9000      polaris, seaweedfs-trial (the side-by-side trial; objectStorage.seaweedfs.enabled)
     valkey :6379         Langfuse (web, worker), LiteLLM
     clickhouse :8123/9000  Langfuse (web, worker)
@@ -183,7 +184,7 @@ spec:
     - Ingress
   ingress:
     - from:
-        {{- $polarisCallers := list "trino" "data-runner" "marts-init" "polaris-init" "polaris-purge" }}
+        {{- $polarisCallers := list "trino" "data-runner" "marts-init" "polaris-init" "polaris-purge" "polaris-recover" }}
         {{- if $swTrial }}{{- $polarisCallers = append $polarisCallers "seaweedfs-trial" }}{{- end }}
         {{- include "soa.np.peers" (dict "components" $polarisCallers) | nindent 8 }}
       ports:
@@ -249,7 +250,7 @@ spec:
     - Ingress
   ingress:
     - from:
-        {{- include "soa.np.peers" (dict "components" (list "trino" "polaris" "data-runner" "marts-init" "polaris-init" "object-storage-init" "pg-dump") "extra" (concat $langfusePods $opensearchPods)) | nindent 8 }}
+        {{- include "soa.np.peers" (dict "components" (list "trino" "polaris" "data-runner" "marts-init" "polaris-init" "polaris-recover" "object-storage-init" "pg-dump") "extra" (concat $langfusePods $opensearchPods)) | nindent 8 }}
       ports:
         - { protocol: TCP, port: 9000 }
 {{- end }}

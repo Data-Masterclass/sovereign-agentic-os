@@ -28,6 +28,13 @@ curl http://localhost:8181/api/catalog/v1/oauth/tokens \
 creates the schema + realm root once before the server starts. `in-memory` is an opt-in for throwaway
 renders only: every restart, an OOM kill included, loses the catalog (a pilot install lost `lakehouse`
 mid-install that way). Production has run `relational-jdbc` all along.
+**Q: Upgraded from in-memory and tables are gone (`SCHEMA_NOT_FOUND`)?** The switch to `relational-jdbc` starts
+with an empty catalog while the tables stay in the bucket. The hook `polaris-catalog-recover` re-registers them
+(Polaris `registerTable`, newest metadata file, only tables written before the catalog's `createTimestamp`, never
+touching a registered table); `scripts/ops/polaris-recover-catalog.sh` is its dry-run-first operator twin. Learned
+the hard way (incident 2026-11-29): a Trino drop without purge leaves the table's files, so "in the bucket but not in
+the catalog" does not by itself mean "lost" — the cutoff is what keeps dropped tables dropped. Details:
+[`docs/ops/install.md`](../ops/install.md#upgrading-an-install-that-ran-polaris-in-memory).
 **Q: Memory?** The image's launcher (`run-java.sh`) sizes the heap as a percentage of the container limit,
 80 % by default. Polaris' non-heap is about 300Mi RSS (production, 2026-11-27: RSS 497Mi with 85Mi heap
 used), so 80 % of a 768Mi limit overran it and the container was OOM-killed. The chart sets
