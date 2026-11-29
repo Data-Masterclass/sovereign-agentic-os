@@ -65,11 +65,11 @@ jobs:
           $K get nodes -o wide
           [ "$($K get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')" = "$K3S_VERSION" ]
           [ "$(sha256sum /usr/local/bin/k3s | cut -d' ' -f1)" = "$K3S_SHA256_AMD64" ]
-          sudo k3s secrets-encrypt status | grep -q 'Encryption Status: Enabled'
+          enc=$(sudo k3s secrets-encrypt status); echo "$enc"; grep -q 'Encryption Status: Enabled' <<<"$enc"
           [ "$($K get nodes -o jsonpath='{.items[0].status.allocatable.pods}')" = 250 ]
           [ "$($K get nodes -o jsonpath='{.items[0].metadata.labels.node\.kubernetes\.io/instance-type}')" = ci-runner ]
           if $K -n kube-system get deploy traefik 2>/dev/null; then echo "traefik runs"; exit 1; fi
-          if $K -n kube-system get ds -o name | grep -q svclb; then echo "servicelb runs"; exit 1; fi
+          ds=$($K -n kube-system get ds -o name); if grep -q svclb <<<"$ds"; then echo "servicelb runs"; exit 1; fi
           [ "$($K -n kube-public get configmap sovereign-os-environment -o jsonpath='{.data.environment}')" = hetzner-dev ]
           $K -n kube-system rollout status deploy/coredns --timeout=180s
           # Pod networking and DNS through ufw's forwarding rules (pod -> service -> CoreDNS -> upstream).
