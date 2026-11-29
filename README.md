@@ -84,7 +84,7 @@ visible to everyone in the tenant regardless of domain. Approvals land in **Gove
 | | PostgreSQL (CloudNativePG) | control-plane state, Langfuse, LiteLLM, Dagster, catalog |
 | | Valkey | queues and caches |
 | | MinIO | object storage: files, lakehouse, Langfuse blobs. Live everywhere today; being replaced by SeaweedFS ([status](docs/components/seaweedfs.md)) |
-| | SeaweedFS | side-by-side trial behind a flag, off by default; on only for the m2i.4 dev node |
+| | SeaweedFS | side-by-side trial behind a flag, off by default; on and running only on the m2i.4 dev node (since 2026-11-29) |
 | | LiteLLM | the only model gateway |
 | | OPA | authorization, fail-closed |
 | | Langfuse + ClickHouse | run traces |
