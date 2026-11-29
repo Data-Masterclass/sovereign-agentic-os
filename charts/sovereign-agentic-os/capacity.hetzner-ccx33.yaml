@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# capacity.hetzner-ccx33.yaml — the node budget of HETZNER-DEV (docs/ops/install-hetzner.md): one
+# Hetzner Cloud CCX33 running single-node k3s (deploy/envs/hetzner-dev, scripts/bootstrap/k3s-node.sh).
+# Same format as capacity.yaml; read by scripts/check-capacity.mjs:
+#
+#   node scripts/check-capacity.mjs --profile default \
+#     --budget charts/sovereign-agentic-os/capacity.hetzner-ccx33.yaml \
+#     --values values.dev.yaml --values deploy/envs/hetzner-dev/values.hetzner-dev.yaml
+#
+# scripts/deploy.sh --env hetzner-dev runs exactly this (plus the private overlay) before any upgrade.
+# Not read by any template (.helmignore).
+
+node:
+  # CCX33: 8 dedicated vCPU (AMD), 32 GB RAM, 240 GB NVMe (Hetzner Cloud server types, read 2026-11-29).
+  # The Hetzner cloud controller manager labels the node node.kubernetes.io/instance-type=ccx33.
+  flavour: ccx33
+  count: 1
+  allocatable:
+    # ESTIMATES UNTIL MEASURED ON THE REAL NODE. Replace both with
+    # `kubectl --context hzagosdev describe node` -> Allocatable after the bootstrap.
+    # CPU: 8000m minus kube-reserved 500m and system-reserved 500m (k3s-node.sh kubelet-arg).
+    cpu: 7000m
+    # Memory: 32 GiB minus ~1.5 GiB for the kernel, 2 GiB of kubelet reservations and the 500 MiB
+    # eviction threshold: ~28 GiB.
+    memory: "30064771072"   # 28 GiB
+
+thresholds:
+  requests:
+    cpu: 85
+    memory: 85
+  limits:
+    memory: 85
+
+minimumWorkloads: 10
+
+outsideChart:
+  - name: "kube-system (k3s: CoreDNS, metrics-server, local-path-provisioner, Hetzner CCM) — ESTIMATE, re-read on the node"
+    perNode: true
+    requests: { cpu: 300m, memory: 190Mi }
+    limits: { memory: 512Mi }
+  # Velero runs on hetzner-dev too (dev = prod), with 1Gi limits per pod (k3s-node.sh): synthetic data only.
+  - name: velero (server + node-agent, deploy/velero/values.yaml, 1Gi limits on dev)
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { cpu: 2000m, memory: 2Gi }
+  - name: ingress-nginx (scripts/dev/ingress-nginx-values.hetzner.yaml, host ports)
+    requests: { cpu: 100m, memory: 90Mi }
+    limits: { memory: 512Mi }
+  - name: cert-manager (k3s-node.sh — controller, webhook, cainjector)
+    requests: { cpu: 30m, memory: 192Mi }
+    limits: { memory: 384Mi }
+  # As on STACKIT dev (capacity.dev.yaml).
+  - name: model-key-proxy (namespace dev-model-key)
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+  - name: agentic-apps (journey AT-d)
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { cpu: 1000m, memory: 512Mi }

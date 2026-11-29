@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# Hetzner overlay for ingress-nginx, layered AFTER scripts/dev/ingress-nginx-values.yaml by
+# scripts/bootstrap/k3s-node.sh (the chart and its sha256 are pinned in platform-versions.env).
+# Only what differs from the shared values lives here.
+#
+# INGRESS MODE: hostPort (the default for BOTH hetzner-prod and hetzner-dev, so dev = prod).
+#   The controller listens on the node's own ports 80 and 443 (CNI portmap: a DNAT to the pod, no
+#   SNAT), so the client's source IP reaches nginx unchanged — the OS's whitelist-source-range
+#   annotations depend on it. Nothing else is needed on a dedicated server (there is no cloud load
+#   balancer) and nothing costs extra on Hetzner Cloud. The host firewall (ufw) opens exactly 80
+#   and 443 to the world; 6443 stays closed (docs/ops/install-hetzner.md "Firewall").
+#   Trade-off: one controller pod per node, and an upgrade of the controller drops connections for
+#   the few seconds the new pod needs to bind the ports (maxSurge 0 below — on one node two pods
+#   cannot hold the same host port).
+# The alternative on Hetzner Cloud, a LoadBalancer Service through the Hetzner cloud controller
+# manager, is ingress-nginx-values.hetzner-lb.yaml (k3s-node.sh --ingress-mode loadbalancer).
+# Chart values reference: https://github.com/kubernetes/ingress-nginx/blob/helm-chart-4.15.1/charts/ingress-nginx/values.yaml
+controller:
+  kind: Deployment
+  replicaCount: 1
+  hostPort:
+    enabled: true
+    ports: { http: 80, https: 443 }
+  # The shared values ask for a LoadBalancer (SKE). k3s's servicelb is disabled, so a LoadBalancer
+  # Service would stay <pending> forever: ClusterIP, and the host ports carry the traffic.
+  service:
+    type: ClusterIP
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  resources:
+    requests: { cpu: 100m, memory: 90Mi }
+    # 512Mi on both Hetzner envs: production's limit since the 2026-11-25 OOMKill
+    # (ingress-nginx-values.prod.yaml). Budgeted in capacity.hetzner-*.yaml.
+    limits: { memory: 512Mi }

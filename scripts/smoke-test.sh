@@ -4,7 +4,7 @@
 # =============================================================================
 # smoke-test.sh — read-only checks that a deployed release is really up.
 # =============================================================================
-#   ./scripts/smoke-test.sh [--env dev|prod] [--expect-tag <version>] [--context <ctx>] [--namespace <ns>]
+#   ./scripts/smoke-test.sh [--env dev|prod|hetzner-dev|hetzner-prod] [--expect-tag <version>] [--context <ctx>] [--namespace <ns>]
 #                           [--release <rel>] [--host <public host>] [--allow-unrecoverable-conn-key]
 #
 # WHY. `deploy.sh` ends when `helm upgrade` and one rollout return. That does not prove the
@@ -61,7 +61,7 @@
 # (`helm get values -a`), read by scripts/lib/smoke-facts.py, which prints only those keys.
 #
 # Environment: KUBE_CONTEXT (dmagenticos), NS (agentic-os), REL (agentic-os) — as deploy.sh.
-# --env dev|prod picks the context like deploy.sh (dev: DEV_KUBE_CONTEXT or dmagosdev) and runs
+# --env dev|prod|hetzner-dev|hetzner-prod picks the context like deploy.sh (dev: DEV_KUBE_CONTEXT or dmagosdev) and runs
 # scripts/lib/env-guard.sh on it. Without --env the old behaviour holds (KUBE_CONTEXT / --context).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -92,8 +92,11 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$ENV_NAME" ]; then
-  if [ "$ENV_NAME" = dev ]; then CTX=${CTX_GIVEN:-${DEV_KUBE_CONTEXT:-dmagosdev}}
-  else CTX=${CTX_GIVEN:-${KUBE_CONTEXT:-dmagenticos}}; fi
+  case $ENV_NAME in
+    dev) CTX=${CTX_GIVEN:-${DEV_KUBE_CONTEXT:-dmagosdev}} ;;
+    hetzner-dev|hetzner-prod) CTX=${CTX_GIVEN:-$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --print-default-context)} ;;
+    *) CTX=${CTX_GIVEN:-${KUBE_CONTEXT:-dmagenticos}} ;;
+  esac
   guard=$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --context "$CTX" 2>/dev/null) \
     || { echo "SMOKE_FAILED: ${guard##*$'\n'}"; exit 1; }
 else
@@ -354,7 +357,7 @@ const port = process.env.PORT || "3000", tok = process.env.AGENT_RUNTIME_TOKEN |
 })().catch((e) => { console.log(JSON.stringify({ error: String(e && e.message || e).slice(0, 200) })); });'
 check_conn_key() {
   local manifest health out line rc
-  if [ "${ENV_NAME:-prod}" = dev ]; then note "dev: connection-credential recoverability is not required"; return; fi
+  case ${ENV_NAME:-prod} in dev|hetzner-dev) note "dev: connection-credential recoverability is not required"; return ;; esac
   manifest=$(mktemp); health=$(mktemp)
   if ! helm --kube-context "$CTX" get manifest "$REL" -n "$NS" > "$manifest" 2>/dev/null; then
     rm -f "$manifest" "$health"; fail "connection credentials recoverable (helm get manifest failed)"; return

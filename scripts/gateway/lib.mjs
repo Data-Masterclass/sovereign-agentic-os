@@ -21,8 +21,16 @@ const HELPER = resolve(ROOT, 'scripts/gateway/gateway_live.py');
 
 /** The target for one environment: { env, context, kubeconfig, namespace, release }. */
 export function target(env, opts = {}) {
-  const context = opts.context || (env === 'dev' ? process.env.DEV_KUBE_CONTEXT || 'dmagosdev' : process.env.KUBE_CONTEXT || 'dmagenticos');
-  const kubeconfig = opts.kubeconfig || (env === 'dev' ? process.env.DEV_KUBECONFIG : process.env.PROD_KUBECONFIG) || process.env.KUBECONFIG || '';
+  // The Hetzner envs (scripts/lib/env-guard.sh): hetzner-prod is of the prod kind, hetzner-dev of the dev kind.
+  const DEFAULT_CONTEXT = {
+    dev: process.env.DEV_KUBE_CONTEXT || 'dmagosdev',
+    prod: process.env.KUBE_CONTEXT || 'dmagenticos',
+    'hetzner-dev': process.env.HETZNER_DEV_KUBE_CONTEXT || 'hzagosdev',
+    'hetzner-prod': process.env.HETZNER_PROD_KUBE_CONTEXT || 'hzagenticos',
+  };
+  const context = opts.context || DEFAULT_CONTEXT[env] || DEFAULT_CONTEXT.prod;
+  const devKind = env === 'dev' || env === 'hetzner-dev';
+  const kubeconfig = opts.kubeconfig || (devKind ? process.env.DEV_KUBECONFIG : process.env.PROD_KUBECONFIG) || process.env.KUBECONFIG || '';
   return { env, context, kubeconfig, namespace: opts.namespace || process.env.NS || 'agentic-os', release: opts.release || process.env.REL || 'agentic-os' };
 }
 

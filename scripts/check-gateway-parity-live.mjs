@@ -8,7 +8,7 @@
  *             compares the two live catalogs and names every difference, so a model tested on dev is
  *             created identically on production — and the production release stops when they differ.
  * USAGE:
- *   node scripts/check-gateway-parity-live.mjs [--dev-context <ctx>] [--prod-context <ctx>]
+ *   node scripts/check-gateway-parity-live.mjs [--dev-context <ctx>] [--prod-context <ctx>] [--prod-env hetzner-prod]
  *        [--dev-kubeconfig <file>] [--prod-kubeconfig <file>]     (or DEV_KUBECONFIG / PROD_KUBECONFIG)
  *   node scripts/check-gateway-parity-live.mjs --dev-json <file> --prod-json <file>   (offline, for tests)
  *   Exit 0 = same; 1 = differences (listed); 2 = an environment could not be read (named).
@@ -39,7 +39,11 @@ const base = (b) => { const s = String(b ?? '').replace(/\/+$/, ''); return cano
 
 function read(env) {
   if (a[`${env}-json`]) return JSON.parse(readFileSync(a[`${env}-json`], 'utf8'));
-  const t = target(env, { context: a[`${env}-context`], kubeconfig: a[`${env}-kubeconfig`] });
+  // --prod-env hetzner-prod compares dev with the Hetzner production (release.sh --env hetzner-prod); the guard
+  // then checks that env's own marker.
+  const name = env === 'prod' ? a['prod-env'] || 'prod' : env;
+  if (!['prod', 'hetzner-prod', 'dev'].includes(name)) throw new Error(`--prod-env must be prod or hetzner-prod (got ${name})`);
+  const t = target(name, { context: a[`${env}-context`], kubeconfig: a[`${env}-kubeconfig`] });
   guard(t);
   return inPod(t, ['catalog']);
 }

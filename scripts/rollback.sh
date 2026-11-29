@@ -4,7 +4,7 @@
 # =============================================================================
 # rollback.sh — one command back to the previous Helm revision of an environment.
 # =============================================================================
-#   ./scripts/rollback.sh --env dev|prod [--to <revision>] [--dry-run] [--allow-runner-downgrade]
+#   ./scripts/rollback.sh --env dev|prod|hetzner-dev|hetzner-prod [--to <revision>] [--dry-run] [--allow-runner-downgrade]
 #
 # Without --to it goes back ONE revision: the newest revision below the current one. Every
 # deploy records the revision it replaced (deploy.sh DEPLOY_RECORD; the dev/prod workflows put
@@ -52,7 +52,8 @@ refuse() { echo "ROLLBACK_REFUSED: $*"; exit 1; }
 case $ENV_NAME in
   dev)  CTX=${DEV_KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env dev --print-default-context)} ;;
   prod) CTX=${KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env prod --print-default-context)} ;;
-  *)    echo "rollback.sh: --env dev|prod is required (there is no default for a rollback)" >&2; exit 2 ;;
+  hetzner-dev|hetzner-prod) CTX=$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --print-default-context) ;;
+  *)    echo "rollback.sh: --env dev|prod|hetzner-dev|hetzner-prod is required (there is no default for a rollback)" >&2; exit 2 ;;
 esac
 NS=${NS:-agentic-os}
 REL=${REL:-agentic-os}
@@ -128,7 +129,7 @@ dg=$(KUBECTL="kubectl --context $CTX -n $NS" python3 scripts/lib/rotation-drift-
 [ -z "$dg" ] || echo "$dg"
 if [ -n "$DRY_RUN" ]; then echo "ROLLBACK_DRY_RUN env=$ENV_NAME $CURRENT -> $TARGET"; exit 0; fi
 
-if [ "$ENV_NAME" = prod ]; then
+if [ "$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --print-kind)" = prod ]; then  # prod and hetzner-prod: backup first
   WORK=$(mktemp -d)
   ( umask 077; kubectl config view --minify --flatten --context "$CTX" > "$WORK/kubeconfig.yaml" )
   KUBECONFIG=$WORK/kubeconfig.yaml deploy/pre-upgrade-backup.sh || refuse "the pre-upgrade backup failed — no rollback without it"
