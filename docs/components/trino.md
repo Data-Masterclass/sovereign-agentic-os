@@ -1,8 +1,8 @@
 # Trino — the engine every data product executes on, as the acting principal
 
 **What it is:** Apache Trino (Apache-2.0), one coordinator-as-worker pod, Iceberg connector against
-the Polaris REST catalog, object storage underneath (MinIO locally, STACKIT Object Storage on
-STACKIT). Every read and every write of a governed mart goes through it. There is no second door:
+the Polaris REST catalog, object storage underneath (the bundled MinIO on the laptop, dev and production today; STACKIT Object
+Storage on the managed STACKIT profile). Every read and every write of a governed mart goes through it. There is no second door:
 no embedded DuckDB on a governed table, no direct object-store read from the UI.
 
 Chart: `charts/sovereign-agentic-os/templates/extensions/lakehouse/trino.yaml`, values `trino.*`.

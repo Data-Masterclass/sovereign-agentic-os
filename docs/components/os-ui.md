@@ -16,11 +16,9 @@ kubectl -n agentic-os port-forward svc/os-ui 8080:3000
 
 | Group | Tab | Wiring |
 |---|---|---|
-| Entry | **Home** | live stack-status strip (`/api/status`) + golden-path cards that deep-link to where each path runs |
-| Entry | **MCP** | mint and revoke the per-user MCP token; list the tools the caller's role exposes |
-| Entry | **About / Licenses** | the bundled open-source components grouped by SPDX licence |
+| (top) | **Home** | chat-first: the governed assistant (Ask the OS) with chat history, Save as and streamed answers (#301, #308) |
 | Context | **Data** | datasets ingested through data-runner into Iceberg on MinIO, catalogued by Polaris, queried via Trino; build stages bronze → silver → gold → promote → certify, marts built by dbt |
-| Context | **Metrics** | a metric is a frozen `<View>.<measure>` member on the Gold mart, compiled to governed Trino SQL under the viewer's identity |
+| Context | **KPIs** (module `metrics`) | a metric is a frozen `<View>.<measure>` member on the Gold mart, compiled to governed Trino SQL under the viewer's identity |
 | Context | **Files** | objects in MinIO, text extracted by Docling, folder-level grants |
 | Context | **Knowledge** | a knowledge agent interviews you and authors a 3-category `.md` (workflow steps · rules & decisions · tacit context), indexed in OpenSearch with embeddings via LiteLLM |
 | Build | **Workflows** | business workflows as governed, versioned artifacts |
@@ -29,8 +27,13 @@ kubectl -n agentic-os port-forward svc/os-ui 8080:3000
 | Build | **Software** | app spec → design → generated files → preview → verify → deploy approval; versions are app-store revisions |
 | Manage | **Connections** | connector configs (Microsoft 365 incl. Outlook mail · OneDrive · Teams · Google Drive · Gmail · Kajabi · Notion MCP · Entra · SQL · any MCP server) with server-side credentials and governed egress |
 | Manage | **Governance** | the approvals inbox (My → Domain → Company) plus the OPA grants matrix, each cell re-verified live |
-| Manage | **Monitoring** | `/api/traces` → Langfuse → recent agent runs |
-| Manage | **Admin** | users & access, platform settings, the Components operator, the LLM gateway, appearance |
+| Manage | **Monitoring** | views per area (Agents, Data, Platform, KPIs, Dashboards, Files, Knowledge, Software, Workflows) read from the components' own APIs; capacity warnings for admins (`docs/ops/capacity-warnings.md`) |
+| Manage | **Platform** (module `admin`) | Overview & Health (components, the gateway panel), Domains, Tenant Settings, Users & Access, Access tokens, Models & Providers, Backups & Restore, Encryption keys, Policy data, Re-index, Tool consoles (`os-ui/tabs/admin/lib/sections.ts`) |
+
+Home is the 13th tab, above the three groups. Governance, Monitoring and Platform are shown to builders and above
+(`os-ui/core/kernel/tabs.ts`). The account menu under your name holds **My Settings**, **My MCP access** (mint and
+revoke your MCP token, list the tools your role exposes) and **About / Licenses** (the bundled open-source components by
+SPDX licence); they are not tabs.
 
 Each tab declares its routes, APIs, MCP tools and required services in
 `os-ui/tabs/<tab>/manifest.ts`. A tab whose services are disabled disappears from the
@@ -396,7 +399,7 @@ now carries a **memory** (`os-ui/core/runtime/conversation-memory.ts`, kept on t
   carry `hasSummary`. No client change was made. A small "earlier turns summarised" hint in the
   chat is a follow-up.
 
-## Admin → Components — native stack operator
+## Platform → Overview & Health — components (native stack operator)
 
 Operates the whole stack from inside the OS UI. It reads the Kubernetes API **directly,
 server-side** (`/api/platform/components`, `/api/platform/toggle`, `/api/platform/doc`)
@@ -410,7 +413,7 @@ Styled to www.sovereign-agentic.com: gold accent **`#c8a24a`** (→ `#e7cd86`) w
 secondary, the gold lotus logo/favicon (`app/icon.svg`), and **Oswald** (headings) /
 **Marcellus** (eyebrows) / **Rubik** (body), self-hosted via `next/font` — offline-safe, no
 runtime CDN. Light mode is the default; the sidebar and top bar stay black in both modes.
-Dark mode is opt-in via Admin → Appearance and persists per device.
+Dark mode is opt-in via My Settings → Appearance and persists per device.
 
 ## Phone and tablet layout
 

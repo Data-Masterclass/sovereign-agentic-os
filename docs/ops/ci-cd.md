@@ -76,7 +76,7 @@ asks for its own.
      assertions carry **no** expected-fail marker, so a regression fails the dev run. It signs in
      as a synthetic probe user read from the optional dev Secret `e2e-probe-credentials` (keys
      `username`, `password`); without that Secret AT-g is **skipped** with the reason. It also
-     needs autonomous agents switched on in Admin → Platform Settings, or the scheduled run is
+     needs autonomous agents switched on in Platform → Tenant Settings, or the scheduled run is
      refused by design and g2.* is red with that refusal.
 3. **`dev-green`** succeeds only when both jobs succeeded and the running digest equals the
    built one. It then uploads the artifact **`dev-tested-digest`** (`{sha, digest, image,

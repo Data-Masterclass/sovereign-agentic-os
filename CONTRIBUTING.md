@@ -8,7 +8,8 @@ please don't add a dependency whose license the policy does not allow — CI enf
 **Licence policy (owner decision, 2026-11-22, refined), for the whole repo — code, images, chart components, app templates:**
 permissive only for our own code and everything linked into it — Apache-2.0, MIT, MIT-0, BSD-2/3-Clause (plain
 "BSD License" = BSD), ISC, 0BSD, Zlib, Unlicense, BlueOak-1.0.0, PostgreSQL, PSF-2.0/Python-2.0, and CC-BY-4.0 / CC0-1.0 for
-data and docs. Unmodified weak-copyleft libraries (MPL, LGPL) and unmodified separate GPL programs (for example `git`
+data and docs; later owner additions (2026-11-24/25): Unicode-3.0, Unicode-DFS-2016, BSL-1.0 (Boost, not Business
+Source), CDLA-Permissive-2.0, CNRI-Python and WTFPL. Unmodified weak-copyleft libraries (MPL, LGPL, EPL, CDDL) and unmodified separate GPL programs (for example `git`
 in an image) are allowed only through a reviewed entry in `licenses/exceptions.json` with a reason and the condition
 `unmodified-not-linked` or `separate-program`; the gate checks it. Never allowed, never excepted: AGPL, strong copyleft
 linked into our code, and source-available licences (BUSL/BSL, SSPL, Elastic-2.0, Commons Clause, CC-BY-NC-*, CC-BY-SA-*).

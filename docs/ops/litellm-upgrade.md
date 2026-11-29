@@ -200,7 +200,7 @@ documentation, not tested**. Step 0 exists to find out before production does.
    while the rotation is in progress.
 2. **In-place secrets**: `agent-runtime-token`, LiteLLM `UI_PASSWORD`, Langfuse
    `nextauthSecret`. For each: write the new value into the Secret, restart its readers,
-   check the one thing it gates (a scheduled run, Admin → LLM Gateway, a Langfuse sign-in).
+   check the one thing it gates (a scheduled run, the gateway panel in Platform → Overview & Health, a Langfuse sign-in).
    *Rollback: put the previous value back, restart.*
 3. **Database role passwords**, one application at a time. Postgres accepts the new password
    only after `ALTER ROLE`, the application sends the new one only after a restart, so the two

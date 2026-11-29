@@ -631,10 +631,10 @@ SELECT * FROM iceberg.sales.gold_orders LIMIT 10;
 >   `psycopg[binary]` driver the Dockerfile explicitly forbids;
 >   [`docs/components/trino.md`](components/trino.md)`:21` puts `readPrincipalFor` in
 >   `core/infra/governed.ts` when it lives in `os-ui/tabs/data/lib/store-fqn.ts:76`;
->   [`docs/components/minio.md`](components/minio.md)`:3-5` says two buckets where there are four, and
->   describes MinIO as never bundled while `objectStorage.mode` defaults to `bundled`;
->   [`docs/components/polaris.md`](components/polaris.md) describes a `relational-jdbc` managed
->   persistence that `values.stackit-managed.yaml` does not configure (the default stays `in-memory`)
+>   [`docs/components/minio.md`](components/minio.md) said two buckets where there are four, and
+>   described MinIO as never bundled while `objectStorage.mode` defaults to `bundled` (both fixed 2026-11-29);
+>   [`docs/components/polaris.md`](components/polaris.md) described a `relational-jdbc` managed
+>   persistence the chart did not default to (the chart default is `relational-jdbc` now, checked 2026-11-29)
 >   and a health endpoint on the wrong port. The MinIO Deployment lived in a file called
 >   `seaweedfs.yaml` until 2026-11-29; it is now `minio.yaml`, and `seaweedfs.yaml` holds the SeaweedFS
 >   side-by-side trial (off by default; `docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md`).
@@ -1095,9 +1095,9 @@ query_metric { metricId: "ds_orders.revenue", grain: "month" }
 >   carries a `package-lock.json` path from a different agent worktree, so it was generated from a dirty
 >   tree. `licenses/components.tsv`, `THIRD-PARTY-LICENSES.md` and `os-ui/core/kernel/licenses.ts` *do*
 >   carry the row. Gap-report row X11
-> - **The Superset Helm chart is still in the stack.** Removing it is tied to this stream's completion,
->   and the stream's own MUST list is priced at roughly 41.5 engineer-days. Plan `:1372-1373`, `:519`;
->   `values.stackit-managed.yaml:282-288`
+> - ~~**The Superset Helm chart is still in the stack.**~~ **No longer true (checked 2026-11-29):** the chart's
+>   `Chart.yaml` has no Superset dependency and no template deploys it. Only a dead `superset.*` override is left in
+>   `values.stackit-managed.yaml` (see Appendix C), and the licence records still carry a Superset chart row.
 > - **Four API routes still carry stale "Cube" prose** in their header comments, two lines above the
 >   code that calls Trino. The tab's own files were cleaned; the routes were not.
 >   `os-ui/app/api/dashboards/route.ts:15`; `panel-query/route.ts:16-19`; `build/route.ts:16`;
