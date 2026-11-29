@@ -128,9 +128,10 @@ try:
                 problems.append(f"[{label}] {k} is not identical with the switch off")
         print(f"{TAG}: [{label}] {len(a)} objects compared with the seaweedfs keys removed")
 
-    off = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml"), "--set", "objectStorage.seaweedfs.enabled=false",
+    dev = ["-f", os.path.join(ROOT, "values.dev.yaml"), "-f", os.path.join(ROOT, "values.dev.m2i4.yaml")]
+    off = render(CHART, dev + ["--set", "objectStorage.seaweedfs.enabled=false",
                          "--set", "objectStorage.seaweedfs.trial.enabled=false"])
-    on = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml")])  # the committed dev values: switch and trial ON
+    on = render(CHART, dev)  # the committed dev values (m2i.4 overlay): switch and trial ON
     for need in ("Deployment/agentic-os/seaweedfs", "Service/agentic-os/object-store", "Job/agentic-os/seaweedfs-trial",
                  "NetworkPolicy/agentic-os/seaweedfs-allow-callers"):
         if need not in on:
