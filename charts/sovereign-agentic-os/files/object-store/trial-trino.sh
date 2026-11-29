@@ -11,12 +11,16 @@
 #     ingress policy admits it, it lives only for this step. Its one Iceberg catalog `trial` is configured exactly like
 #     the OS's (soa.icebergRestCatalogProps: REST to Polaris, OAuth2, native S3, path-style, static keys,
 #     vended-credentials off) except that the warehouse is the TRIAL catalog and s3.endpoint is SeaweedFS.
-#   - Data comes from Trino's built-in tpch connector, so no external data is needed: tpch.sf1.lineitem is one
-#     ~200 MB Parquet file per writer, written with S3 multipart uploads.
+#   - Data comes from Trino's built-in tpch connector, so no external data is needed: the default tpch.sf1.orders
+#     gives a ~30 MB Parquet data file, above the 16 MiB part size, so it is written with an S3 multipart upload.
 #   - Every statement's result is checked; the final row count goes to /shared/trino-rowcount for the pyiceberg step.
 #   - Upstream: https://trino.io/docs/476/connector/iceberg.html , https://trino.io/docs/476/object-storage/file-system-s3.html
 set -euo pipefail
 : "${TRIAL_CATALOG:?}" "${TRIAL_NAMESPACE:?}" "${S3_ENDPOINT:?}" "${TRINO_SOURCE_TABLE:?}"
+# Isolation guard (the render and trial.py check it too): never a live catalog, never the MinIO endpoint. The setup step
+# before this one has already verified that the catalog's storage and STS endpoints are SeaweedFS.
+case ",lakehouse,${RESERVED_CATALOGS:-}," in *",$TRIAL_CATALOG,"*) echo "TRIAL FAILED: $TRIAL_CATALOG is a live catalog"; exit 1 ;; esac
+case "$S3_ENDPOINT" in http://minio:*|http://minio.*|https://minio:*|https://minio.*) echo "TRIAL FAILED: $S3_ENDPOINT is MinIO"; exit 1 ;; esac
 CLIENT_ID=$(printf '%s' "$BOOTSTRAP_CREDS" | cut -d, -f2)
 CLIENT_SECRET=$(printf '%s' "$BOOTSTRAP_CREDS" | cut -d, -f3)
 export POLARIS_CREDENTIAL="$CLIENT_ID:$CLIENT_SECRET"
@@ -58,7 +62,11 @@ T="trial.${TRIAL_NAMESPACE}.lineitem"
 q() { trino --server localhost:8080 --output-format TSV --execute "$1" 2>/tmp/trino-cli.err || { tail -20 /tmp/trino-cli.err; return 1; }; }
 step() { # step <label> <sql>
   local t0; t0=$(date +%s)
-  if ! out=$(q "$2"); then echo "$out" | tail -20; grep -E 'ERROR|FAILED' /tmp/trino-server.log | tail -20; echo "TRIAL FAILED: $1"; exit 1; fi
+  if ! out=$(q "$2"); then
+    echo "$out" | tail -20; grep -E 'ERROR|FAILED' /tmp/trino-server.log | tail -20
+    kill -0 "$SERVER" 2>/dev/null || echo "the Trino server process is gone (killed, e.g. by the container memory limit)"
+    echo "TRIAL FAILED: $1"; exit 1
+  fi
   echo "EVIDENCE trino_$1=ok ($(( $(date +%s) - t0 ))s) ${out//$'\n'/ }" | cut -c1-300
 }
 step schema "CREATE SCHEMA IF NOT EXISTS trial.${TRIAL_NAMESPACE}"
@@ -73,7 +81,7 @@ largest=$(q "SELECT max(file_size_in_bytes) FROM \"trial\".\"${TRIAL_NAMESPACE}\
 # Trino's native S3 writer switches to multipart above s3.streaming.part-size (16 MB by default).
 [ "$largest" -gt 16777216 ] || { echo "TRIAL FAILED: largest data file is $largest bytes, below the multipart threshold; use a larger trinoSourceTable"; exit 1; }
 echo "EVIDENCE trino_multipart=largest data file $largest bytes (> 16 MiB part size: written as an S3 multipart upload)"
-# The same table at the tiny scale (tpch.sf1.lineitem -> tpch.tiny.lineitem): same columns, a second snapshot.
+# The same table at the tiny scale (tpch.sf1.orders -> tpch.tiny.orders): same columns, a second snapshot.
 TINY=$(printf '%s' "$TRINO_SOURCE_TABLE" | sed -E 's/^tpch\.[^.]+\./tpch.tiny./')
 step insert "INSERT INTO $T SELECT * FROM $TINY"
 tiny=$(q "SELECT count(*) FROM $TINY")

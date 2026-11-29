@@ -17,7 +17,8 @@
 #     (helm test seaweedfs-trial). Writes only under a unique prefix of S3_BUCKET and deletes what it wrote.
 #   - Env: S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_BUCKET (created when missing),
 #     S3_REGION (default us-east-1), STS_ROLE_ARN (the role Polaris assumes; its policy must allow S3_BUCKET),
-#     STS_DENIED_BUCKET (optional: a bucket the role must NOT reach).
+#     STS_DENIED_BUCKET (optional: a bucket the role must NOT reach; created with the static key when missing and
+#     removed again, so the check sees AccessDenied and nothing else).
 #   - Exit 0 when every check passes, 1 otherwise. Prints one line per check, never a credential.
 import hashlib
 import json
@@ -264,10 +265,21 @@ if ROLE_ARN:
         listed = tmp.list_objects_v2(Bucket=BUCKET, Prefix=f"{scoped}/").get("KeyCount", 0)
         assert listed == 1, f"scoped list returned {listed}"
         # Credential sub-scoping is the point of vending: outside the session policy must be refused.
-        expect_code(lambda: tmp.put_object(Bucket=BUCKET, Key=f"{RUN}/outside.bin", Body=b"no"), "AccessDenied", "403")
+        expect_code(lambda: tmp.put_object(Bucket=BUCKET, Key=f"{RUN}/outside.bin", Body=b"no"), "AccessDenied")
         if DENIED_BUCKET:
-            expect_code(lambda: tmp.put_object(Bucket=DENIED_BUCKET, Key=f"{RUN}/x.bin", Body=b"no"),
-                        "AccessDenied", "403", "NoSuchBucket", "404")
+            # The bucket exists (created with the static key), so only an authorisation refusal counts — never a
+            # NoSuchBucket that would pass without the role's policy being evaluated at all.
+            created = False
+            try:
+                s3.head_bucket(Bucket=DENIED_BUCKET)
+            except ClientError:
+                s3.create_bucket(Bucket=DENIED_BUCKET)
+                created = True
+            try:
+                expect_code(lambda: tmp.put_object(Bucket=DENIED_BUCKET, Key=f"{RUN}/x.bin", Body=b"no"), "AccessDenied")
+            finally:
+                if created:
+                    s3.delete_bucket(Bucket=DENIED_BUCKET)
         tmp.delete_object(Bucket=BUCKET, Key=f"{scoped}/ok.bin")
 
     @check("STS AssumeRole of an unknown role is refused", "Polaris credential vending (misconfiguration surfaces)")

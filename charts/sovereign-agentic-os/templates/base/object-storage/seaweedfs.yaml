@@ -18,7 +18,8 @@
     - one pod, `weed server -filer -s3` (master + volume + filer + S3 gateway in one process, the upstream
       all-in-one mode), started directly (the image entrypoint would add its own -dir/-volume.max flags);
       GODEBUG=fips140=on is what that entrypoint sets, so it is set here too;
-    - the image is the open-source chrislusf/seaweedfs, pinned by digest; the enterprise image fails the render;
+    - the image is the open-source chrislusf/seaweedfs, pinned by digest; any other repository (the enterprise
+      image included) fails the render;
     - internal ports (master 9333, volume 8080, filer 8888 and their gRPC +10000) bind to 127.0.0.1, only
       the S3 port (and its gRPC twin, which the S3 gateway binds with it) listen on the pod IP, and the
       NetworkPolicy (platform-ingress-policies.yaml, seaweedfs-allow-callers) admits only :9000;
@@ -34,11 +35,16 @@
       before Velero copies it (spec §5); restore = fs.meta.load. The trial pod carries it so the drill can
       be rehearsed on dev.
 */}}
-{{- if contains "seaweedfs-enterprise" ($sw.image.repository | default "") }}
-{{- fail "objectStorage.seaweedfs.image.repository: the SeaweedFS ENTERPRISE image is a commercial edition and is never allowed (licenses/policy.json); use the open-source chrislusf/seaweedfs" }}
+{{- /* An ALLOWLIST, not a denylist: only the open-source image (the commercial chrislusf/seaweedfs-enterprise, a
+       mirror, or any other repository fails the render). */}}
+{{- if not (has ($sw.image.repository | default "") (list "chrislusf/seaweedfs" "docker.io/chrislusf/seaweedfs")) }}
+{{- fail (printf "objectStorage.seaweedfs.image.repository must be the open-source chrislusf/seaweedfs (or docker.io/chrislusf/seaweedfs); %q is not allowed (the enterprise edition never is, licenses/policy.json)" ($sw.image.repository | default "")) }}
 {{- end }}
 {{- if not (regexMatch "^sha256:[0-9a-f]{64}$" ($sw.image.digest | default "")) }}
 {{- fail "objectStorage.seaweedfs.image.digest must pin a sha256 digest" }}
+{{- end }}
+{{- if not (has (($sw.backupHook).onError | default "Continue") (list "Continue" "Fail")) }}
+{{- fail "objectStorage.seaweedfs.backupHook.onError must be Continue or Fail (Velero pre-hook on-error)" }}
 {{- end }}
 {{- $cfgName := $sw.configSecretName | default "seaweedfs-s3-config" }}
 {{- $tr := $sw.trial | default dict }}
@@ -113,6 +119,11 @@ spec:
         pre.hook.backup.velero.io/container: seaweedfs
         pre.hook.backup.velero.io/command: '["/bin/sh","-c","mkdir -p /data/meta-backup && echo \"fs.meta.save -o /data/meta-backup/filer.meta /\" | weed shell -master=127.0.0.1:9333 -filer=127.0.0.1:8888"]'
         pre.hook.backup.velero.io/timeout: 120s
+        # Trial: Continue, so a broken trial pod can never fail a Velero backup and with it the pre-upgrade backup
+        # gate of every dev deploy (deploy/pre-upgrade-backup.sh refuses PartiallyFailed), including the rollback
+        # that switches the trial off. The cutover release sets objectStorage.seaweedfs.backupHook.onError: Fail,
+        # because then the store holds live data and a backup without a consistent metadata dump must not pass.
+        pre.hook.backup.velero.io/on-error: {{ ($sw.backupHook).onError | default "Continue" | quote }}
     spec:
       {{- include "soa.priorityClassName" (dict "ctx" . "tier" ($sw.priorityTier | default "app")) | nindent 6 }}
       automountServiceAccountToken: false

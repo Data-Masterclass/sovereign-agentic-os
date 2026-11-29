@@ -23,6 +23,17 @@
   MinIO is never contacted: every S3 call goes to http://object-store:9000. The live `lakehouse` catalog is never
   touched. Helm test hooks count as transient for scripts/check-capacity.mjs (one step runs at a time).
 */}}
+{{- /* Isolation guard: the trial may never name a live catalog or a live bucket. Reserved = every Polaris catalog /
+       warehouse the chart creates or Trino reads, and every bucket the chart creates or the live catalog stores in. */}}
+{{- $liveCatalogs := list .Values.polaris.catalog.name .Values.trino.catalog.iceberg.warehouse "lakehouse" }}
+{{- with (.Values.polaris.purge | default dict).catalog }}{{- $liveCatalogs = append $liveCatalogs . }}{{- end }}
+{{- $liveBuckets := concat ($os.buckets | default list) (list "lakehouse" (regexReplaceAll "^s3://([^/]+).*$" (.Values.polaris.catalog.baseLocation | default "") "${1}")) }}
+{{- if or (not $tr.catalog) (has $tr.catalog $liveCatalogs) (not (regexMatch "^[a-z][a-z0-9_]{2,62}$" ($tr.catalog | toString))) }}
+{{- fail (printf "objectStorage.seaweedfs.trial.catalog %q is a live/reserved catalog name or not a plain identifier (reserved: %s): the trial must use its own catalog" ($tr.catalog | toString) (join ", " $liveCatalogs)) }}
+{{- end }}
+{{- if or (not $tr.bucket) (has $tr.bucket $liveBuckets) }}
+{{- fail (printf "objectStorage.seaweedfs.trial.bucket %q is a live bucket name (reserved: %s): the trial must use its own bucket" ($tr.bucket | toString) (join ", " $liveBuckets)) }}
+{{- end }}
 {{- $s3 := "http://object-store:9000" }}
 {{- $t := .Values.trino }}
 apiVersion: v1
@@ -49,11 +60,11 @@ data:
     node-scheduler.include-coordinator=true
     http-server.http.port=8080
     discovery.uri=http://localhost:8080
-    query.max-memory=900MB
-    query.max-memory-per-node=900MB
+    query.max-memory=550MB
+    query.max-memory-per-node=550MB
   jvm.config: |
     -server
-    -Xmx1400M
+    -Xmx900M
     -XX:+UseG1GC
     -XX:+ExitOnOutOfMemoryError
     -Djdk.attach.allowAttachSelf=true
@@ -106,7 +117,9 @@ spec:
             (dict "name" "TRIAL_ROLE_ARN" "value" "arn:aws:iam::000000000000:role/seaweedfs-trial")
             (dict "name" "POLARIS_URL" "value" "http://polaris:8181")
             (dict "name" "POLARIS_MGMT_URL" "value" "http://polaris:8182")
-            (dict "name" "HOME" "value" "/tmp") }}
+            (dict "name" "HOME" "value" "/tmp")
+            (dict "name" "RESERVED_CATALOGS" "value" (join "," (uniq $liveCatalogs)))
+            (dict "name" "RESERVED_BUCKETS" "value" (join "," (uniq $liveBuckets))) }}
       {{- $secretEnv := list
             (dict "name" "AWS_ACCESS_KEY_ID" "valueFrom" (dict "secretKeyRef" (dict "name" $os.secretName "key" "AWS_ACCESS_KEY_ID")))
             (dict "name" "AWS_SECRET_ACCESS_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" $os.secretName "key" "AWS_SECRET_ACCESS_KEY")))
@@ -122,7 +135,7 @@ spec:
             readOnlyRootFilesystem: true
           command: ["python3", "/trial/s3_conformance.py"]
           env:
-            {{- toYaml (concat $env $secretEnv (list (dict "name" "S3_BUCKET" "value" ($tr.bucket | toString)) (dict "name" "STS_ROLE_ARN" "value" "arn:aws:iam::000000000000:role/seaweedfs-trial") (dict "name" "STS_DENIED_BUCKET" "value" "lakehouse"))) | nindent 12 }}
+            {{- toYaml (concat $env $secretEnv (list (dict "name" "S3_BUCKET" "value" ($tr.bucket | toString)) (dict "name" "STS_ROLE_ARN" "value" "arn:aws:iam::000000000000:role/seaweedfs-trial") (dict "name" "STS_DENIED_BUCKET" "value" (printf "%s-denied" $tr.bucket)))) | nindent 12 }}
           volumeMounts:
             {{- toYaml $mounts | nindent 12 }}
           resources:
@@ -156,8 +169,9 @@ spec:
             - { name: trino-config, mountPath: /trial-config, readOnly: true }
             - { name: trino-data, mountPath: /data/trino }
           resources:
-            requests: { cpu: 100m, memory: 1536Mi }
-            limits: { cpu: "2", memory: 2Gi }
+            # Proven locally 2026-11-29: 900 MiB heap, 550 MB query memory, tpch.sf1.orders CTAS, in a 1600m container.
+            requests: { cpu: 100m, memory: 1Gi }
+            limits: { cpu: "2", memory: 1536Mi }
       {{- end }}
       containers:
         - name: {{ ternary "pyiceberg" "cleanup" (eq $job "seaweedfs-trial") }}

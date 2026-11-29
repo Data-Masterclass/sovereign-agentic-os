@@ -103,6 +103,46 @@ def token():
     return body["access_token"]
 
 
+# Names the trial must never act on (the chart's render refuses them too; this is the second line of defence).
+RESERVED_CATALOGS = {"lakehouse", *[c for c in os.environ.get("RESERVED_CATALOGS", "").split(",") if c]}
+RESERVED_BUCKETS = {"lakehouse", *[b for b in os.environ.get("RESERVED_BUCKETS", "").split(",") if b]}
+
+
+def assert_isolated():
+    """Refuse to run against anything but the trial: own catalog name, own bucket, SeaweedFS endpoint (never MinIO)."""
+    if CATALOG in RESERVED_CATALOGS:
+        die(f"TRIAL_CATALOG={CATALOG} is a live catalog name; refusing")
+    if BUCKET in RESERVED_BUCKETS:
+        die(f"TRIAL_BUCKET={BUCKET} is a live bucket name; refusing")
+    host = urllib.parse.urlparse(S3).hostname or ""
+    if host.split(".")[0] == "minio":
+        die(f"S3_ENDPOINT={S3} is the MinIO Service; the trial only talks to SeaweedFS")
+
+
+def verify_catalog(tok):
+    """The catalog must exist AND point at SeaweedFS for S3 and STS, inside the trial bucket. Called before any write,
+    grant, purge or delete; a pre-existing catalog is never reused without it. Returns False when it does not exist."""
+    code, cat = http("GET", f"{POLARIS}/api/management/v1/catalogs/{CATALOG}", tok, ok=(200,))
+    if code == 404:
+        return False
+    if code != 200:
+        die(f"read catalog {CATALOG}: HTTP {code} {cat.get('_error', '')}")
+    sci = cat.get("storageConfigInfo") or {}
+    props = cat.get("properties") or {}
+    wrong = {k: sci.get(k) for k in ("endpoint", "endpointInternal", "stsEndpoint") if sci.get(k) != S3}
+    if sci.get("storageType") != "S3":
+        wrong["storageType"] = sci.get("storageType")
+    if not str(props.get("default-base-location", "")).startswith(f"s3://{BUCKET}/"):
+        wrong["default-base-location"] = props.get("default-base-location")
+    bad_locations = [loc for loc in sci.get("allowedLocations") or [] if not str(loc).startswith(f"s3://{BUCKET}/")]
+    if bad_locations:
+        wrong["allowedLocations"] = bad_locations
+    if wrong:
+        die(f"catalog {CATALOG} does not point only at the trial store ({S3}, s3://{BUCKET}/): {wrong}; refusing to touch it")
+    evidence("trial_catalog_verified", f"{CATALOG}: endpoint, endpointInternal and stsEndpoint = {S3}, locations under s3://{BUCKET}/")
+    return True
+
+
 def s3_static():
     return boto3.client("s3", endpoint_url=S3, config=CFG)
 
@@ -124,8 +164,12 @@ def catalog_client():
 
 
 def setup():
+    assert_isolated()
     wait(f"{S3}/healthz", "SeaweedFS")
     wait(f"{POLARIS_MGMT}/q/health/ready", "Polaris")
+    # A pre-existing catalog is verified BEFORE anything is written anywhere.
+    tok = token()
+    existing = verify_catalog(tok)
     s3 = s3_static()
     try:
         s3.head_bucket(Bucket=BUCKET)
@@ -133,10 +177,8 @@ def setup():
         s3.create_bucket(Bucket=BUCKET)
     evidence("trial_bucket", f"{BUCKET} on {S3}")
 
-    tok = token()
-    code, existing = http("GET", f"{POLARIS}/api/management/v1/catalogs/{CATALOG}", tok, ok=(200,))
-    if code == 200:
-        evidence("trial_catalog", f"{CATALOG} exists (kept from an earlier run)")
+    if existing:
+        evidence("trial_catalog", f"{CATALOG} exists (kept from an earlier run, verified above)")
     else:
         storage = {
             "storageType": "S3",
@@ -161,6 +203,8 @@ def setup():
         if code not in (200, 201):
             die(f"create trial catalog: HTTP {code} {resp.get('_error', '')}")
         evidence("trial_catalog", f"{CATALOG} created (storage + STS endpoint {S3}, role {ROLE_ARN}, no static keys)")
+        if not verify_catalog(token()):
+            die(f"catalog {CATALOG} is missing right after it was created")
 
     # The root principal administers the catalog (service_admin -> catalog_admin) but may not read or write table data
     # with delegated credentials until the catalog role holds a content privilege. Grant it on the TRIAL catalog only,
@@ -219,6 +263,9 @@ def setup():
 
 def pyiceberg_writes():
     import pyarrow as pa
+    assert_isolated()
+    if not verify_catalog(token()):
+        die(f"catalog {CATALOG} does not exist: run the setup step first")
     cat = catalog_client()
     schema = pa.schema([("id", pa.int64()), ("amount", pa.float64()), ("payload", pa.string())])
     ident = f"{NAMESPACE}.pyiceberg_events"
@@ -264,10 +311,9 @@ def pyiceberg_writes():
 
 
 def cleanup():
+    assert_isolated()
     s3 = s3_static()
-    tok = token()
-    code, _ = http("GET", f"{POLARIS}/api/management/v1/catalogs/{CATALOG}", tok, ok=(200,))
-    if code == 200:
+    if verify_catalog(token()):
         cat = catalog_client()
         for ns in cat.list_namespaces():
             for ident in cat.list_tables(ns):

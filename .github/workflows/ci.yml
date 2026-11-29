@@ -482,6 +482,8 @@ jobs:
         run: |
           pip install "pyyaml>=6,<7" "boto3==1.40.70"
           bash scripts/lib/helm-deps.sh
+      - name: Flag-off ratchet (SeaweedFS off = the render without the seaweedfs keys; on = MinIO unchanged)
+        run: python3 scripts/check-seaweedfs-flag-off.py
       - name: S3 conformance against the chart's SeaweedFS
         run: bash tests/object-store/run-conformance.sh
 

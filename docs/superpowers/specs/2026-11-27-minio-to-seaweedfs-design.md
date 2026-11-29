@@ -526,7 +526,7 @@ prod cutover.
 |---|---|---|
 | An upgrade can silently break an S3 operation we depend on | **S3 conformance test in CI** covering exactly the operations the §2 consumers use (bucket create/head/list, put/get/head, missing key, ranged GET, `UNSIGNED-PAYLOAD` PUT, CRC32/SHA1/SHA256 checksums, ListObjectsV2 prefix/delimiter/pagination, CopyObject, multipart create/parts/list/complete/abort, parallel managed transfer, presigned GET/PUT, DeleteObject/DeleteObjects, STS AssumeRole with session policy incl. denial outside it). It runs against the chart's **own rendered** SeaweedFS (image, args, env, IAM config, memory limit, read-only root, uid 1000), so a bump that breaks an operation, or no longer fits the chart's memory limit, fails CI. `tests/object-store/run-conformance.sh`, CI job `test-object-store`, suite `charts/sovereign-agentic-os/files/object-store/s3_conformance.py`. | Done |
 | Space from deletes returns only after a vacuum; a full volume set fails writes | **Scheduled volume vacuum**: the master's own vacuum (`-master.vacuumIntervalSeconds`, `-master.garbageThreshold`, values `objectStorage.seaweedfs.vacuum`). **PVC-usage warning** in the existing capacity checks: `scripts/check-capacity.mjs` stays the static gate for requests/limits; the admin Capacity card (PR #412, `os-ui/tabs/monitoring/lib/capacity-core.ts`) gains a rule on `seaweedfs-data` usage from the kubelet volume stats the Collector already scrapes (warn at 75 %, recommend a vacuum or a PVC resize). The dev trial measures growth and a vacuum run (`scripts/ops/seaweedfs-trial.sh`). | Vacuum done; PVC warning follow-up (needs observability, which is off on the dev node) |
-| The filer's leveldb is a live database; a file-level backup can catch it mid-compaction | **Velero pre-backup hook** on the pod: `weed shell` `fs.meta.save` writes a consistent metadata dump to the PVC first (annotation in the chart; command proven locally). **Restore drill**: restore into a scratch namespace, `fs.meta.load` if leveldb is damaged, `volume.fsck`, bucket/object counts (§5, §7 item 8). | Hook done; restore drill before cutover |
+| The filer's leveldb is a live database; a file-level backup can catch it mid-compaction | **Velero pre-backup hook** on the pod: `weed shell` `fs.meta.save` writes a consistent metadata dump to the PVC first (annotation in the chart; command proven locally). During the trial its `on-error` is `Continue` (`objectStorage.seaweedfs.backupHook.onError`), so a broken trial pod can never fail the pre-upgrade backup gate of a dev deploy or the rollback; **the cutover release sets `Fail`**. **Restore drill**: restore into a scratch namespace, `fs.meta.load` if leveldb is damaged, `volume.fsck`, bucket/object counts (§5, §7 item 8). | Hook done; restore drill before cutover |
 | One pod, no HA | **Documented**: availability is the same as MinIO today (one pod, RWO PVC, `Recreate`). Real HA needs ≥ 3 nodes (§3.3). | Documented |
 | Supply chain of a new image | **Digest pin** in `values.yaml` (the chart fails the render on a missing digest or the enterprise image); **Trivy and the licence scan in the existing image gates**: the image-level licence check must read the Go buildinfo of `/usr/bin/weed` (today `image-inventory.py` covers Python/npm/embedded SBOMs only) and fail on any MPL module or version outside the scope-`seaweedfs` entries. | Pin done; image gate follow-up before cutover |
 | Lock-in to SeaweedFS specifics | **The code stays plain S3**: no consumer uses a SeaweedFS-only API (no filer API, no `weed` client), only the S3 operations the conformance suite pins, so the store stays swappable (STACKIT Object Storage remains the external mode). | Holds (the trial adds no consumer) |
@@ -539,7 +539,9 @@ token, Velero pre-backup hook), PVC `seaweedfs-data`, Service `object-store`, IA
 (identity = the existing key pair, trust policy restricted to that identity, role `polaris-lakehouse` on `lakehouse`,
 trial role `seaweedfs-trial` on the trial bucket only), NetworkPolicy `seaweedfs-allow-callers` (Polaris and the trial
 Job, port 9000 only). The `minio` Service and every consumer are unchanged; with the flag off the render is identical
-to before. Rollback = flag off.
+to before (CI ratchet `scripts/check-seaweedfs-flag-off.py`). Rollback = flag off. The image is an allowlist
+(`chrislusf/seaweedfs` only), and the render refuses a trial catalog or bucket that names a live one; the trial
+script re-checks before every write, grant, purge or delete that the catalog's S3 and STS endpoints are SeaweedFS.
 
 **The trial** (`objectStorage.seaweedfs.trial.enabled`): two `helm test` Jobs run only by
 `scripts/ops/seaweedfs-trial.sh` on dev: (1) the S3 conformance suite in-cluster; (2) a **separate Polaris catalog**
@@ -564,3 +566,22 @@ fails the gate; 160Mi passes (85.0 %) but a multipart write of the size Trino pr
 the dev sizing with `enabled: false`, and no other workload's limits were lowered for it. Turning it on needs an owner
 decision on room (for example ~92 MiB from another dev limit, or the g2i.8 budget); then the dev run of §7 items 1-3
 and 7 is `scripts/ops/seaweedfs-trial.sh`.
+
+**While the trial Job runs** (a `helm test` Job, so the gate counts it as transient and does not sum it), its effective
+pod request is the largest init container, the in-Job Trino. Against `capacity.dev-m2i4.yaml` (CPU requests / memory
+requests / memory limits):
+
+| State | CPU req | Mem req | Mem lim |
+|---|---|---|---|
+| today | 84.3 % | 37.7 % | 84.4 % |
+| (a) SeaweedFS always on (25m / 96Mi / 256Mi) | 84.9 % | 38.0 % | 85.3 % |
+| (b) during the trial Job, first version (Trino 100m / 1536Mi / 2Gi) | 87.4 % | 43.4 % | 92.6 % |
+| (b) during the trial Job, now (Trino 100m / 1Gi / 1536Mi) | 87.4 % | 41.6 % | 90.7 % |
+
+The Job was made lighter after review without weakening the proofs: the in-Job Trino runs with a 900 MiB heap and
+550 MB query memory, and the CTAS source is `tpch.sf1.orders` (a ~30 MB data file, still above the 16 MiB multipart part
+size); proven locally end to end in a 1600m container. The pod still schedules during the run (about 490m CPU and
+16 GiB memory of allocatable stay unrequested), but it is above the gate's planning thresholds for the run's length.
+Running the Trino step on the existing dev Trino instead would remove the in-Job Trino entirely, but it needs a `trial`
+Iceberg catalog in the live Trino (`trino.externalCatalogs`, a Trino restart) and an OPA rule for a trial user: it changes
+the live engine and its governance on dev, a bigger change than the trial is meant to make.
