@@ -10,9 +10,19 @@
   This hook runs files/polaris/recover_catalog.py: boto3 lists the table dirs, the Polaris REST API
   (registerTable) registers each one that is missing at its newest metadata file. Registered tables are
   never dropped, overwritten or re-pointed; ambiguous, metadata-less and post-cutoff dirs are skipped and
-  reported. Idempotent: on a healthy install every run ends `registered=0`. Weight 12: after the catalog
-  exists (polaris-catalog-init, 10) and before anything creates tables (dbt-build 15, marts-init 20), so a
-  re-created empty table never shadows a recoverable one.
+  reported. Weight 12: after the catalog exists (polaris-catalog-init, 10) and before anything creates
+  tables (dbt-build 15, marts-init 20), so a re-created empty table never shadows a recoverable one.
+
+  It REGISTERS only on the release that switches Polaris from in-memory to relational-jdbc, and only once:
+    * RECOVER_TRIGGER=switch when the LIVE Polaris Deployment (Helm `lookup`, read before this upgrade is
+      applied) runs POLARIS_PERSISTENCE_TYPE=in-memory and this release renders relational-jdbc. Anything
+      else — a fresh install, a durable install, `helm template`, a tool without lookup (Argo CD) — is
+      `none`. `catalogRecovery.previousPersistenceType` states the previous type instead of looking it up.
+    * a marker `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` makes it one-shot
+      (pending before the first register, done after a clean run; a pending one resumes on the next upgrade).
+    * every other run is a REPORT (dry run) that names what it would register and points at
+      scripts/ops/polaris-recover-catalog.sh — a lost metastore (fresh Postgres, bucket kept) is never
+      recovered automatically, and a table dropped after the recovery never comes back.
 
   Credentials: the Polaris root principal (BOOTSTRAP_CREDS) and the object-storage keys, both by
   secretKeyRef from the Secrets the other Polaris hooks read — never a plain value. The pod carries
@@ -22,10 +32,29 @@
 {{- $pl := .Values.polaris }}
 {{- $rc := $pl.catalogRecovery }}
 {{- with $rc.writtenBefore }}
-{{- if not (regexMatch "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$" (toString .)) }}
+{{- if not (regexMatch "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$" (toString .)) }}
 {{- fail (printf "polaris.catalogRecovery.writtenBefore %q must be an RFC 3339 timestamp with a timezone (e.g. 2026-11-28T00:00:00Z), or empty for the catalog's createTimestamp" (toString .)) }}
 {{- end }}
+{{- if gt (toDate "2006-01-02T15:04:05Z07:00" (toString .) | unixEpoch) (now | unixEpoch) }}
+{{- fail (printf "polaris.catalogRecovery.writtenBefore %q is in the future: the hook only registers tables written before the catalog existed (a later cutoff is a one-time operator decision: scripts/ops/polaris-recover-catalog.sh --written-before)" (toString .)) }}
 {{- end }}
+{{- end }}
+{{- $prev := toString ($rc.previousPersistenceType | default "") }}
+{{- if and $prev (not (has $prev (list "in-memory" "relational-jdbc"))) }}
+{{- fail (printf "polaris.catalogRecovery.previousPersistenceType must be empty (look it up), in-memory or relational-jdbc (got %q)" $prev) }}
+{{- end }}
+{{- if not $prev }}
+{{- with (lookup "apps/v1" "Deployment" .Release.Namespace "polaris") }}
+{{- range ((.spec).template.spec.containers | default list) }}
+{{- if eq .name "polaris" }}
+{{- range (.env | default list) }}
+{{- if eq .name "POLARIS_PERSISTENCE_TYPE" }}{{ $prev = toString (.value | default "") }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $trigger := ternary "switch" "none" (and (eq $prev "in-memory") (eq $pl.persistenceType "relational-jdbc")) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -78,6 +107,9 @@ spec:
           command: ["python3", "/recover/recover_catalog.py"]
           env:
             - { name: HOME, value: /tmp }
+            - { name: RECOVER_CONTEXT, value: hook }
+            # live Polaris persistence {{ $prev | default "not found" }} -> this release {{ $pl.persistenceType }}; switch only for in-memory -> relational-jdbc.
+            - { name: RECOVER_TRIGGER, value: {{ $trigger | quote }} }
             - name: BOOTSTRAP_CREDS
               valueFrom: { secretKeyRef: { name: {{ $pl.secretName }}, key: POLARIS_BOOTSTRAP_CREDENTIALS } }
             - name: AWS_ACCESS_KEY_ID

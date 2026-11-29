@@ -149,28 +149,53 @@ in-memory one held every namespace and table registration and is gone. The Icebe
 bucket (`s3://lakehouse/wh/<namespace>/<table-dir>/metadata/*.metadata.json`), so os-ui still shows datasets as
 built while promote and materialize fail with Trino `SCHEMA_NOT_FOUND` (for example `personal_<uid>` or `platform`).
 
-**The hook recovers it.** The post-install/post-upgrade hook `polaris-catalog-recover` (weight 12: after the catalog
-exists, before `dbt-build` and `northpeak-marts-init` create tables) lists the table dirs under
-`polaris.catalog.baseLocation` and registers each table that is missing from the catalog at its newest metadata
-file, through Polaris' `registerTable` — the files are not rewritten. Rules:
+**The hook recovers it — once, on the switch release.** The post-install/post-upgrade hook `polaris-catalog-recover`
+(weight 12: after the catalog exists, before `dbt-build` and `northpeak-marts-init` create tables) registers each
+table that is in the bucket but missing from the catalog at its newest metadata file, through Polaris'
+`registerTable` — the files are not rewritten. It does so **only on the release that switches Polaris from in-memory
+to relational-jdbc**, and only once:
+
+- **The switch.** At render time the chart reads the LIVE Polaris Deployment with Helm `lookup` (before the upgrade is
+  applied). If it runs `POLARIS_PERSISTENCE_TYPE=in-memory` and this release renders `relational-jdbc`, the hook
+  registers (`trigger=switch` in its log). Anything else — a fresh install, a durable install, `helm template`, a deploy
+  tool without `lookup` such as Argo CD — is `trigger=none`. With such a tool, set
+  `polaris.catalogRecovery.previousPersistenceType=in-memory` on the switch release only, then remove it.
+- **One-shot.** A marker object `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` is written
+  `pending` before the first register and `done` after a run with no failure. A `done` marker ends the automatic
+  recovery for that catalog for good; a `pending` one (the switch release failed) lets the next upgrade finish it.
+- **Everything else only reports.** Without the switch, or after `done`, the hook writes nothing. If tables are in the
+  bucket but not in the catalog it lists them and logs a `NOTICE` pointing at the operator script. That includes a
+  **lost metastore** (a fresh Postgres under a kept bucket): it is never recovered automatically, because "in the
+  bucket but not in the catalog" also describes every table dropped without purge (a Trino drop, a deleted domain, a
+  failed pyiceberg create). A table dropped after the recovery therefore never comes back.
+
+Rules for each table dir (hook and script alike):
 
 - table name = dir name, minus a trailing `-<32 hex>` (Trino writes that suffix; pyiceberg and dlt do not);
-- a table that **is** in the catalog is never dropped, overwritten or re-pointed, whatever its dir holds;
-- a dir without a `*.metadata.json`, two dirs that map to the same unregistered name (for example
-  `sales/raw_orders-<a>` and `sales/raw_orders-<b>`) and a dir whose newest-by-time metadata is not its highest
-  version are **skipped and reported**, never guessed;
+- a table that **is** in the catalog is never dropped, overwritten or re-pointed (`PRESENT`); another dir of the same
+  name that the registered table does not use and that holds pre-cutoff metadata is reported `SHADOWED`;
+- **skipped and reported, never guessed:** a dir without a `*.metadata.json`; two or more dirs with metadata that map to
+  the same unregistered name (for example `sales/raw_orders-<a>` and `sales/raw_orders-<b>`); a dir with two
+  version-0 metadata files (`two-generations`: reused by another table); more than one file with the highest version,
+  or a newest-by-time file that is not the highest version (`inconsistent-metadata`);
 - only tables whose newest metadata was written **before the cutoff** are registered. The cutoff is the catalog's
-  `createTimestamp`: the switch lost only tables written before the JDBC catalog existed, while a table written after
-  it and now missing was dropped from that catalog (a drop without purge keeps its files) and stays dropped. Set
-  `polaris.catalogRecovery.writtenBefore` (RFC 3339) only if you know better;
-- a missing namespace is created first. On a healthy install every run ends `registered=0`.
+  `createTimestamp`: the switch lost only tables written before the JDBC catalog existed. The newest-by-time file is
+  picked only inside one dir, for a table that is not registered, and only when it is also the single highest version;
+- a missing namespace is created first.
 
-Its log ends with `SUMMARY registered=<n> present=<n> skipped=<n> failed=<n>`, one line per dir above it. A failed
-register fails the hook (and the upgrade), and the Job stays for inspection
+Its log ends with `SUMMARY registered=… present=… shadowed=… skipped=… failed=…` (a report says `would-register=`),
+one line per dir above it. **A failed register on the switch release fails the hook and so blocks that upgrade** until
+the cause is fixed (the marker stays `pending`, the next upgrade resumes) or the hook is turned off with
+`polaris.catalogRecovery.enabled=false`; the Job stays for inspection
 ([failed-install-hooks.md](../runbooks/failed-install-hooks.md)).
 
 Values: `polaris.catalogRecovery.enabled` (default `true`; `false` is the rollback — neither the Job nor its
-ConfigMap renders), `.dryRun` (`true`: log only), `.writtenBefore`.
+ConfigMap renders), `.dryRun` (`true`: report only, and no marker — the switch release then registers nothing and the
+recovery goes through the script), `.writtenBefore` (RFC 3339; the render refuses a time in the future and the hook
+refuses one later than the catalog's `createTimestamp`), `.previousPersistenceType` (see above).
+
+**Already upgraded past 89e555e33 without this hook** (your Polaris already runs relational-jdbc, so no later release
+is a switch): recover with the operator script below.
 
 **Verify.**
 
@@ -182,13 +207,17 @@ scripts/ops/polaris-recover-catalog.sh --context <ctx>   # dry run: expect "woul
 Then, as the dataset's owner, read one recovered table through Trino (Data tab, or `query_data`); OPA still governs
 `personal_<uid>`, so another user is still refused.
 
-**Run it by hand.** `scripts/ops/polaris-recover-catalog.sh` runs the same script from your checkout inside the
-data-runner pod, so it needs no Job and creates no object. It is a dry run unless you pass `--apply`, refuses a
-missing, unknown or duplicated `--context`, and pins `--context` on every `kubectl` call. The Polaris root
-credential goes to the pod on stdin, never on a command line or the screen.
+**Run it by hand — every recovery after the switch release.** `scripts/ops/polaris-recover-catalog.sh` runs the same
+script from your checkout inside the data-runner pod, so it needs no Job and creates no object; it neither reads nor
+writes the hook's marker. It is a dry run unless you pass `--apply`, refuses a missing, unknown or duplicated
+`--context` and a flag without its value, and pins `--context` on every `kubectl` call. The Polaris root credential goes
+to the pod on stdin, never on a command line or the screen. Read the dry run first: a dir it would register may be a
+table someone dropped on purpose.
 
 ```bash
 scripts/ops/polaris-recover-catalog.sh --context <ctx>            # report only
 scripts/ops/polaris-recover-catalog.sh --context <ctx> --apply    # register
+# A cutoff later than the catalog's creation is a one-time operator decision (e.g. a metastore lost under a kept
+# bucket): never leave it in the chart.
 scripts/ops/polaris-recover-catalog.sh --context <ctx> --apply --written-before 2026-11-28T00:00:00Z
 ```

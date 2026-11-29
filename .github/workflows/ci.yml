@@ -220,6 +220,10 @@ jobs:
       - name: Polaris catalog recovery unit test
         run: python3 -m unittest scripts/tests/polaris_recover_catalog_test.py
 
+      # Its operator script refuses before it touches a cluster (missing/unknown context, a flag without its value).
+      - name: Polaris catalog recovery operator script test
+        run: bash scripts/tests/polaris-recover-catalog-script.test.sh
+
       # WP-10: platform Secrets through External Secrets — the chart renders the same Secret names,
       # types and keys as ExternalSecrets (with negative twins); the migration plan is dry-run only.
       - name: External Secrets chart + migration plan tests

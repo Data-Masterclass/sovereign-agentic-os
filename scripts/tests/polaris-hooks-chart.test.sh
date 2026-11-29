@@ -66,7 +66,8 @@ elif what == "recover":
     same = cm and cm["data"]["recover_catalog.py"] == open("charts/sovereign-agentic-os/files/polaris/recover_catalog.py").read()
     print(a["helm.sh/hook"], "order=%s" % order, "pss=%s" % pss, "plain=%s" % (",".join(plain) or "none"),
           "script=%s" % bool(same), "dry=%s" % env(c, "RECOVER_DRY_RUN"), "before=%s" % (env(c, "RECOVER_WRITTEN_BEFORE") or "-"),
-          "component=%s" % j["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"])
+          "component=%s" % j["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"],
+          "context=%s trigger=%s" % (env(c, "RECOVER_CONTEXT"), env(c, "RECOVER_TRIGGER")))
 PY
 }
 
@@ -125,7 +126,19 @@ for prof in default "-f values.local.yaml" "-f values.dev.yaml" "-f values.stack
   check "[$prof]   credentials only by secretKeyRef" "plain=none" "$res"
   check "[$prof]   the ConfigMap carries files/polaris/recover_catalog.py unchanged" "script=True" "$res"
   check "[$prof]   applies by default, cutoff = catalog createTimestamp" "dry=false before=- component=polaris-recover" "$res"
+  check "[$prof]   no live in-memory Polaris (helm template: lookup is empty) -> report only" "context=hook trigger=none" "$res"
 done
+r --set polaris.catalogRecovery.previousPersistenceType=in-memory
+check "in-memory -> relational-jdbc (stated) is the switch: the only release that registers" "trigger=switch" "$(q recover)"
+r --set polaris.catalogRecovery.previousPersistenceType=relational-jdbc
+check "relational-jdbc -> relational-jdbc (a durable install) is not" "trigger=none" "$(q recover)"
+r --set polaris.catalogRecovery.previousPersistenceType=in-memory --set polaris.persistenceType=in-memory
+check "in-memory -> in-memory is not" "trigger=none" "$(q recover)"
+r --set polaris.catalogRecovery.previousPersistenceType=memory
+rc_is "an unknown previousPersistenceType fails the render" 1
+r --set polaris.catalogRecovery.writtenBefore=2099-01-01T00:00:00Z
+rc_is "a cutoff in the future fails the render (the hook looks only before the catalog existed)" 1
+check "  pointing at the operator script for a later cutoff" "polaris-recover-catalog.sh" "$err"
 r --set polaris.catalogRecovery.dryRun=true --set polaris.catalogRecovery.writtenBefore=2026-11-28T00:00:00Z
 check "dry run and an explicit cutoff are values" "dry=true before=2026-11-28T00:00:00Z" "$(q recover)"
 r --set polaris.catalogRecovery.writtenBefore=2026-11-28
