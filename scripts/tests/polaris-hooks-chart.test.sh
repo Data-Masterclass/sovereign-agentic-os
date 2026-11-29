@@ -39,6 +39,10 @@ elif what == "hooks":
         a = d["metadata"].get("annotations") or {}
         if d["kind"] != "Job" or "helm.sh/hook" not in a: continue
         if d["metadata"]["name"].startswith("t-"): continue  # the subcharts' hooks are release-prefixed (release "t")
+        # `helm test` Jobs (e.g. the SeaweedFS trial, on in values.dev.yaml) are not install/upgrade hooks: they
+        # run only on `helm test`, keep their pod so `--logs` and an operator can read it, and are replaced by
+        # before-hook-creation on the next test run. The rule below is for install/upgrade hooks.
+        if set(t.strip() for t in a["helm.sh/hook"].split(",")) <= {"test", "test-success"}: continue
         n += 1
         pol = set((a.get("helm.sh/hook-delete-policy") or "").split(","))
         if "ttlSecondsAfterFinished" in d["spec"]: bad.append(d["metadata"]["name"] + ": ttlSecondsAfterFinished")
