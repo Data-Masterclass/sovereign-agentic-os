@@ -67,5 +67,7 @@ TWIN_TPL=$OBS twin "i (os-ui cut off from VictoriaMetrics)" 'os-ui calls victori
 TWIN_TPL=$OBS twin "j (another namespace at the Collector)" 'otel-collector-allow-os-only: admits another namespace' \
   "s.replace('              app.kubernetes.io/component: os-ui-worker\n', '              app.kubernetes.io/component: os-ui-worker\n        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: agentic-apps\n', 1)"
 twin "k (purge Job cut off from Polaris)" 'Job polaris-purge calls polaris:8181 but no ingress policy admits it' \
-  "s.replace('\"polaris-init\" \"polaris-purge\"))', '\"polaris-init\"))', 1)"
-echo "platform-ingress-policy: ok — the check passes the committed chart and refuses all eleven broken twins"
+  "s.replace('\"polaris-init\" \"polaris-purge\" }}', '\"polaris-init\" }}', 1)"
+twin "l (SeaweedFS trial Job cut off from the trial store)" 'Job seaweedfs-trial calls object-store:9000 but no ingress policy admits it' \
+  "s.replace('(list \"polaris\" \"seaweedfs-trial\")', '(list \"polaris\")', 1)"
+echo "platform-ingress-policy: ok — the check passes the committed chart and refuses all twelve broken twins"

@@ -31,7 +31,8 @@ command -v helm >/dev/null 2>&1 || skip "helm not on PATH"
 ls "$CHART"/charts/*.tgz >/dev/null 2>&1 || skip "chart dependencies not built"
 
 OPT=(--set osUI.graph.enabled=true --set osUI.smtp.enabled=true --set serviceBearer.enabled=true
-     --set postgres.governance.enabled=true --set postgres.governance.adminSecretName=pg-admin)
+     --set postgres.governance.enabled=true --set postgres.governance.adminSecretName=pg-admin
+     --set objectStorage.seaweedfs.enabled=true)
 ON=(--set externalSecrets.enabled=true --set externalSecrets.store.instanceId=00000000-0000-0000-0000-000000000000
     --set externalSecrets.store.username=eso-reader)
 render() { # render <chart dir> <args…> → $out (stdout), $rc; the error text is appended on failure

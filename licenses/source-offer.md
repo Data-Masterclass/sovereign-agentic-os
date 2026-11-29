@@ -70,6 +70,40 @@ We modify none of these files. Should one ever be modified, the modified files m
 
 ---
 
+## SeaweedFS image — seventeen MPL-2.0 Go modules linked into the upstream `weed` binary
+
+Shipped **unmodified** under a narrow owner exception granted 2026-11-29 (MinIO -> SeaweedFS, decision 5), scoped to the
+upstream image `chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59`
+(`licenses/exceptions.images.json`, scope `seaweedfs`). They are statically linked into the unmodified upstream program
+`/usr/bin/weed` (SeaweedFS tag `4.52`, commit `984eac6a790be89e2a11de175a7413e1e3e32dd3`, Apache-2.0), never into our code.
+The versions are those in that tag's `go.mod`/`go.sum`. We do not rebuild the image; the binary and its sources are
+upstream's (https://github.com/seaweedfs/seaweedfs/tree/984eac6a790be89e2a11de175a7413e1e3e32dd3).
+
+| Module | Version | Licence | Corresponding source: Go module zip (go.sum `h1:`; sha256 of the zip) | Module page |
+|---|---|---|---|---|
+| github.com/hashicorp/raft | v1.8.0 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/raft/@v/v1.8.0.zip — `h1:YbfecBcuTar/LNFEDfVTpqu9Aw+MczTk7MYczvy+62k=`; `0bb7475d99760bafbde2d6eab196f8233cc1ec349faef5113511551fb5f594c8` | https://pkg.go.dev/github.com/hashicorp/raft@v1.8.0 |
+| github.com/hashicorp/raft-boltdb/v2 | v2.4.2 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/raft-boltdb/v2/@v/v2.4.2.zip — `h1:r2RRgZ6ajT+VH8/9yC5mfoKAlt3KrYiUDhfbUSmaoTs=`; `8fb268b85dc58113da5c064fe000a4aa114448dd966ebfa7e2b83fc80a236bb6` | https://pkg.go.dev/github.com/hashicorp/raft-boltdb/v2@v2.4.2 |
+| github.com/hashicorp/vault/api | v1.23.0 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/vault/api/@v/v1.23.0.zip — `h1:gXgluBsSECfRWTSW9niY2jwg2e9mMJc4WoHNv4g3h6A=`; `475fa3034ee78afd44ea82a1098424b172672bba26b10a3d8dd636cdefaa077b` | https://pkg.go.dev/github.com/hashicorp/vault/api@v1.23.0 |
+| github.com/hashicorp/hcl | v1.0.1-vault-7 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/hcl/@v/v1.0.1-vault-7.zip — `h1:ag5OxFVy3QYTFTJODRzTKVZ6xvdfLLCA1cy/Y6xGI0I=`; `84fea514e70253c65e3caf90a8d9f366808bdfb4099914d1e6ab0d1fdba976b7` | https://pkg.go.dev/github.com/hashicorp/hcl@v1.0.1-vault-7 |
+| github.com/hashicorp/golang-lru | v1.0.2 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/golang-lru/@v/v1.0.2.zip — `h1:dV3g9Z/unq5DpblPpw+Oqcv4dU/1omnb4Ok8iPY6p1c=`; `175d78ffe7391f3f6369cf58ddb87fc51016ba61f2de25bf4ea3962a0b4a0fac` | https://pkg.go.dev/github.com/hashicorp/golang-lru@v1.0.2 |
+| github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 AND BSD-3-Clause | https://proxy.golang.org/github.com/hashicorp/golang-lru/v2/@v/v2.0.7.zip — `h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=`; `2eb92ff13970bccd460efae14255bfc03bb51474da0137e477a60f95561acc30` | https://pkg.go.dev/github.com/hashicorp/golang-lru/v2@v2.0.7 |
+| github.com/hashicorp/go-retryablehttp | v0.7.8 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-retryablehttp/@v/v0.7.8.zip — `h1:ylXZWnqa7Lhqpk0L1P1LzDtGcCR0rPVUrx/c8Unxc48=`; `9e2c175e4af37cdfeba28ed89250ad1fd691eda0fab167fafa9928222646b71e` | https://pkg.go.dev/github.com/hashicorp/go-retryablehttp@v0.7.8 |
+| github.com/hashicorp/go-cleanhttp | v0.5.2 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-cleanhttp/@v/v0.5.2.zip — `h1:035FKYIWjmULyFRBKPs8TBQoi0x6d9G4xc9neXJWAZQ=`; `e9f3dcfcb33172ba499b4f8e888169252d7f1e072082182124a6e2053523f7df` | https://pkg.go.dev/github.com/hashicorp/go-cleanhttp@v0.5.2 |
+| github.com/hashicorp/go-multierror | v1.1.1 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-multierror/@v/v1.1.1.zip — `h1:H5DkEtf6CXdFp0N0Em5UCwQpXMWke8IA0+lD48awMYo=`; `972cd841ee51fdeac69c5a301e57f8ea27aebf15fddd7f621d5c240f28c3000c` | https://pkg.go.dev/github.com/hashicorp/go-multierror@v1.1.1 |
+| github.com/hashicorp/errwrap | v1.1.0 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/errwrap/@v/v1.1.0.zip — `h1:OxrOeh75EUXMY8TBjag2fzXGZ40LB6IKw45YeGUDY2I=`; `209ae99bc039443e28e4d6bb66517d1756d9468b7578d31f1b63a28103d8e18c` | https://pkg.go.dev/github.com/hashicorp/errwrap@v1.1.0 |
+| github.com/hashicorp/go-immutable-radix | v1.3.1 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-immutable-radix/@v/v1.3.1.zip — `h1:DKHmCUm2hRBK510BaiZlwvpD40f8bJFeZnpfm2KLowc=`; `47f3d79b57082d5db3f966547ad4de2a00544dfb362790fbf2cef1a161b4de3f` | https://pkg.go.dev/github.com/hashicorp/go-immutable-radix@v1.3.1 |
+| github.com/hashicorp/go-rootcerts | v1.0.2 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-rootcerts/@v/v1.0.2.zip — `h1:jzhAVGtqPKbwpyCPELlgNWhE1znq+qwJtW5Oi2viEzc=`; `864a48e642e87a273fb5ef60bb3575bd74a7090510f93143163fa6700be31948` | https://pkg.go.dev/github.com/hashicorp/go-rootcerts@v1.0.2 |
+| github.com/hashicorp/go-secure-stdlib/parseutil | v0.2.0 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-secure-stdlib/parseutil/@v/v0.2.0.zip — `h1:U+kC2dOhMFQctRfhK0gRctKAPTloZdMU5ZJxaesJ/VM=`; `715aecec5d925467704774d3ab4bd3c4eead5ddb525a4bceb06c6f1e697ddba8` | https://pkg.go.dev/github.com/hashicorp/go-secure-stdlib/parseutil@v0.2.0 |
+| github.com/hashicorp/go-secure-stdlib/strutil | v0.1.2 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-secure-stdlib/strutil/@v/v0.1.2.zip — `h1:kes8mmyCpxJsI7FTwtzRqEy9CdjCtrXrXGuOpxEA7Ts=`; `8070c67bc97e15488b99b172ddb6631412dca0fcb8cea90e37fe55d95e1af00a` | https://pkg.go.dev/github.com/hashicorp/go-secure-stdlib/strutil@v0.1.2 |
+| github.com/hashicorp/go-sockaddr | v1.0.7 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-sockaddr/@v/v1.0.7.zip — `h1:G+pTkSO01HpR5qCxg7lxfsFEZaG+C0VssTy/9dbT+Fw=`; `53ea8d77b68056fe7f40a53338aa73ed6ddca9558fe1156804070a060f1a930f` | https://pkg.go.dev/github.com/hashicorp/go-sockaddr@v1.0.7 |
+| github.com/hashicorp/go-uuid | v1.0.3 | MPL-2.0 | https://proxy.golang.org/github.com/hashicorp/go-uuid/@v/v1.0.3.zip — `h1:2gKiV6YVmrJ1i2CKKa9obLvRieoRGviZFL26PcT/Co8=`; `5e9dc2bb3785d69a65d287a4b3fa7e9f583a127e41c6a2fd095ac862fed71dad` | https://pkg.go.dev/github.com/hashicorp/go-uuid@v1.0.3 |
+| github.com/go-sql-driver/mysql | v1.10.1 | MPL-2.0 | https://proxy.golang.org/github.com/go-sql-driver/mysql/@v/v1.10.1.zip — `h1:arlSnNLq6a5yxGxV7qg9lF4j0C+KwD6NbQyKr9QL6ME=`; `540ca42579d19f7e548cda1a47f39cd26e1231577def50078ff9ab4c65b6dd7e` | https://pkg.go.dev/github.com/go-sql-driver/mysql@v1.10.1 |
+
+We modify none of these files. Should one ever be modified, the modified files must be published under MPL-2.0
+(MPL-2.0 §3.1/§3.2), and this table must name where. The written offer below covers them like the components above.
+
+---
+
 ## Air-gapped image bundle
 
 Per `stackit/packaging.md`, the air-gap bundle ships the SBOM (`sbom.cdx.json`),

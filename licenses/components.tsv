@@ -38,7 +38,7 @@ Superset	chart 0.17.2 / app 6.1.0	Apache-2.0	yes	licenses/Apache-2.0.txt	Dashboa
 Apache Superset (vendored source)	c83fb2bb1dcfac41ac51bcebd82471f4a7180d18	Apache-2.0	yes	licenses/Apache-2.0.txt	Vendored pure chart transformers + series algebra under os-ui/vendor/superset/; pinned to a COMMIT SHA (vendored source has no release); NOTICE bundled
 Trino	optional	Apache-2.0	optional	licenses/Apache-2.0.txt	Optional scale/federation engine (off by default)
 Apache Spark	optional	Apache-2.0	optional	licenses/Apache-2.0.txt	Optional distributed ETL (off by default); NOTICE bundled
-SeaweedFS	3.97	Apache-2.0	yes	licenses/Apache-2.0.txt	Air-gap object storage
+SeaweedFS	4.52	Apache-2.0	optional	licenses/Apache-2.0.txt	Bundled S3 store replacing MinIO: upstream image chrislusf/seaweedfs:4.52@sha256:57877e32bb90073b37dc109b438ba66e84fd5ed9ced5f5c04f56444ef243ce59 (objectStorage.seaweedfs, side-by-side trial, off by default); 17 unmodified MPL-2.0 Go modules inside the upstream weed binary under the owner exception 2026-11-29 (licenses/exceptions.images.json scope seaweedfs, licenses/source-offer.md); Alpine OS layer = separate programs
 Supabase	platform	Apache-2.0	yes	licenses/Apache-2.0.txt	Wrapped per packaging.md
 Argo CD	chart 10.0.0	Apache-2.0	yes	licenses/Apache-2.0.txt	GitOps deploy
 Harbor	platform	Apache-2.0	yes	licenses/Apache-2.0.txt	Production container registry

@@ -631,8 +631,9 @@ SELECT * FROM iceberg.sales.gold_orders LIMIT 10;
 >   describes MinIO as never bundled while `objectStorage.mode` defaults to `bundled`;
 >   [`docs/components/polaris.md`](components/polaris.md) describes a `relational-jdbc` managed
 >   persistence that `values.stackit-managed.yaml` does not configure (the default stays `in-memory`)
->   and a health endpoint on the wrong port. The MinIO Deployment also lives in a file called
->   `seaweedfs.yaml` and no SeaweedFS is deployed.
+>   and a health endpoint on the wrong port. The MinIO Deployment lived in a file called
+>   `seaweedfs.yaml` until 2026-11-29; it is now `minio.yaml`, and `seaweedfs.yaml` holds the SeaweedFS
+>   side-by-side trial (off by default; `docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md`).
 > - **Carried from the concept audit and still true:** the Files connector's `launchPipelineExecution`
 >   targets a job `repo.py` never defines (`os-ui/tabs/files/lib/connectors-server.ts:73`);
 >   `sync_quality_to_catalog` does not exist; `list_dags`/`trigger_dag`/`get_dag_run` are an Airflow
@@ -2812,7 +2813,7 @@ because several capabilities people assume are chart-gated are not.
 | OpenSearch | `opensearch.enabled` | true `:552` | subchart v3.7.0. `securityConfig.enabled: false` `:566` ⇒ plain HTTP; `persistence.enabled: false` `:568` ⇒ ephemeral |
 | Presidio | *any `presidio.*` key* | **NOT FOUND** | zero occurrences in `values.yaml` and zero in `templates/**` |
 | Docling | `docling.enabled` | true `:733-734` | `extensions/docling/docling.yaml`, image `quay.io/docling-project/docling-serve-cpu` at `tag: "latest"` `:736-737`. But `osUI.doclingUrl: ""` `:1351`, and empty means the mock ingest path. |
-| object storage (MinIO) | `objectStorage.enabled` | true `:60` | `base/object-storage/seaweedfs.yaml` (a MinIO image, despite the filename) plus the bucket-init Job. **No `minio.*` key exists.** `persistence.enabled: false` `:90`; `mode: bundled` `:62` |
+| object storage (MinIO) | `objectStorage.enabled` | true `:60` | `base/object-storage/minio.yaml` (named `seaweedfs.yaml` until 2026-11-29) plus the bucket-init Job; the SeaweedFS trial is `objectStorage.seaweedfs` in `base/object-storage/seaweedfs.yaml`. **No `minio.*` key exists.** `persistence.enabled: false` `:90`; `mode: bundled` `:62` |
 | Polaris | `polaris.enabled` | true `:1043` | the Polaris Deployment and its bootstrap Job; `persistenceType: relational-jdbc` (default since the pilot fixes; was `in-memory`) |
 | ClickHouse | `clickhouse.enabled` | true `:205` | `base/clickhouse/clickhouse.yaml`; `persistence.enabled: false` `:220` |
 | OPA | `opa.enabled` | true `:639` | `base/opa/opa.yaml` plus the principal re-assert hook |
