@@ -9,6 +9,7 @@ import { runWithSurface, uiSurfaceFor } from '@core/infra/request-surface';
 import { peekDatasetMeta, getDataset, isDatasetArchived, archiveDataset, unarchiveDataset, deleteDataset, renameDataset, listAllDatasets } from '@tabs/data/lib/store';
 import { dropPhysicalTables, sharedFootprintFqns } from '@tabs/data/lib/physical-delete';
 import { domainTableMissing, laneLayerStates } from '@tabs/data/lib/reconcile-server';
+import { LANE_STATE_DEADLINE_MS, withDeadline } from '@tabs/data/lib/table-presence';
 import { executeRoute, executeRun } from '@core/infra/governed';
 import { stepperStages } from '@tabs/data/lib/panels';
 import { goldOutputColumns } from '@tabs/data/lib/metrics';
@@ -40,12 +41,17 @@ export const GET = withRoute<{ id: string }>(async ({ user, params, req }) => {
   // read time so the UI shows the honest "not materialized — re-materialize to serve" note +
   // the repair action, even when the (previously unreliable) stored flag was never set. Fail-
   // soft: an un-promoted dataset / an unreachable engine never flips it (no false alarm).
-  const missing = await domainTableMissing(dataset).catch(() => false);
-  const domainTableStale = dataset.domainTableStale || missing;
   // PROBE-BEFORE-CLAIM for the owner's lane (2026-11-29): each built layer's table, classified
   // present / missing / denied / error AS the owner — derived at read time, never written back
   // (see `laneLayerStates`). The UI shows a missing layer with its Rebuild action.
-  const layerState = await laneLayerStates(dataset, user);
+  // Both probes run IN PARALLEL under one short deadline: a slow engine leaves the answer
+  // unknown (no layer state; the domain copy not flagged — its documented fail-soft), it never
+  // holds the dataset open for the engine's own timeouts.
+  const [missing, layerState] = await Promise.all([
+    withDeadline(domainTableMissing(dataset).catch(() => false), LANE_STATE_DEADLINE_MS, false),
+    laneLayerStates(dataset, user),
+  ]);
+  const domainTableStale = dataset.domainTableStale || missing;
   return NextResponse.json({
     dataset: { ...dataset, archived, goldColumns: goldOutputColumns(dataset), ...(domainTableStale ? { domainTableStale: true } : {}) },
     stages: stepperStages(dataset),

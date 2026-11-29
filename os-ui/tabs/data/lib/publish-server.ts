@@ -44,7 +44,7 @@ const verifyDomainTable: MaterializationVerifier = async (fqn, principal) => {
  * real deployment refuses (nothing ran); only the offline teaching flow, which has no lane to
  * probe, lets its mock build answer.
  */
-const probeSource: PublishDeps['probeSource'] = async (fqn, identity, releaseSchema) => {
+export const probeSourceLive: PublishDeps['probeSource'] = async (fqn, identity, releaseSchema) => {
   if (await queryToolReachable()) return probeSourcePresence(fqn, identity, releaseSchema);
   if (!offlineMockAllowed()) {
     refuseOfflineMock(
@@ -70,7 +70,7 @@ export async function publishPromotionLive(
   const outcome = await publishApprovedPromotion(req, approver, {
     buildPromote: (dataset, principal, write) => buildStage(dataset, 'promote', principal, write),
     verifyDomainTable,
-    probeSource,
+    probeSource: probeSourceLive,
     // Promote-as-view platform flag (default OFF): a NEW promote publishes a governed VIEW
     // over the owner's personal lane instead of a physical CTAS copy. Existing promoted
     // datasets are never migrated (their recorded `domainArtifact` decides demote/reconcile).
@@ -92,6 +92,6 @@ export async function rematerializeDomainTableLive(
   return rematerializeDomainTable(datasetId, operator, {
     buildPromote: (dataset, principal, write) => buildStage(dataset, 'promote', principal, write),
     verifyDomainTable,
-    probeSource,
+    probeSource: probeSourceLive,
   });
 }

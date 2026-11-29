@@ -904,12 +904,23 @@ publish or re-materialize copies a layer, `PublishDeps.probeSource` asks the eng
 identity (inside the same read-only promotion release the CTAS uses) whether the source table is there;
 `tabs/data/lib/table-presence.ts` classifies the answer from Trino's error NAME: `missing`
 (SCHEMA_NOT_FOUND / TABLE_NOT_FOUND on that FQN), `denied` (PERMISSION_DENIED) or `error` (anything
-else). They are never collapsed. Missing stops the copy before anything runs (no OPA push, no DDL, no
-CTAS) with the coded `data.tableMissing` (`{layer}`), which the UI translates and MCP returns typed as
-`{code, reason, hint}`. The Data tab detail derives each built layer's state at read time
-(`laneLayerStates`: a personal dataset's lane, as its owner; a governed dataset's domain copy keeps its `domainTableStale` probe) and offers Rebuild through the existing doors. The stored
-`built` flag is deliberately NOT rewritten by a probe: the prior-layer gates, lineage and version
-history read it, and an engine answer can be transient.
+else, including a release that could not be written to OPA, which would otherwise read as `denied`).
+They are never collapsed. `missing` / `denied` stop the copy before the promote build runs (no
+governance bundle push, no DDL, no CTAS; the probe's own release is pushed and withdrawn) with the coded
+`data.tableMissing` / `data.tableAccessDenied` (`{layer}`): 409 / 403 on every route that runs it
+(`publishRefusalReply`, `core/policy/effects.ts`), translated in the UI and on the Governance card,
+typed `{code, reason, hint}` on MCP. The Data tab detail derives each built layer's state at read time
+(`laneLayerStates`: a personal dataset's lane, as its owner, under one 2.5 s deadline and a 30 s cache
+keyed by dataset + layer + `updatedAt`; a miss is "unknown", never "missing"). A governed dataset's
+domain copy keeps its `domainTableStale` probe, and a missing domain copy offers re-materialize, not a
+layer rebuild. The stored `built` flag is deliberately NOT rewritten by a probe: the prior-layer gates,
+lineage and version history read it, and an engine answer can be transient.
+
+*Known issue (pre-existing, not fixed here):* the promotion release is keyed by the owner's SCHEMA
+(`data.governance.releases["personal_<owner>"]`). Two publishes reading the same owner's lane at the same
+time (two approvers, or a publish next to the pre-flight probe of another) overwrite each other's
+release, and the first `withdraw` removes the other's mid-flight, so that CTAS fails with an access
+refusal. It fails closed (never an over-grant), but a release keyed per publish would remove it.
 
 **A workload os-ui creates at run time must match what the chart renders (2026-11-26).** The
 agent-schedule CronJob `tabs/agents/lib/schedule-cron.ts` provisions referenced the Secret

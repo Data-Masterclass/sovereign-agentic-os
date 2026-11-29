@@ -54,7 +54,7 @@ type Approval = {
   status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
   decidedBy?: string;
   decidedAt?: string;
-  effect?: { applied: string; live: boolean; standingPolicyId?: string };
+  effect?: { applied: string; live: boolean; standingPolicyId?: string; publish?: { ok: boolean; error?: string; code?: string; params?: Record<string, string> } };
   createdAt: string;
   mayApprove: boolean;
   /** True for the requester of a parked agent run's pending held call — they may take it back. */
@@ -445,7 +445,9 @@ export default function ApprovalsInbox({ focusId = null }: { focusId?: string | 
                 {a.effect && (
                   <div className="hint" style={{ marginTop: 10 }}>
                     {t.rich('inbox.effect.applied', {
-                      applied: a.effect.applied,
+                      // A coded publish refusal (e.g. the source layer table is missing) renders in the
+                      // reader's language; any other effect keeps its recorded summary.
+                      applied: a.effect.publish?.code ? msg({ error: a.effect.applied, code: a.effect.publish.code, params: a.effect.publish.params }) : a.effect.applied,
                       hasBy: a.decidedBy ? 'yes' : 'no',
                       by: a.decidedBy ?? '',
                       hasAt: a.decidedAt ? 'yes' : 'no',

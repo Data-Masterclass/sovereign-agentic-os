@@ -1975,7 +1975,7 @@ export default function DataBuilder({
             {builtLayers.length > 0 ? (
               <>
                 <div className="section-title" style={{ marginTop: 24 }}>{t('builder.view.statistics')}</div>
-                <ExplorePanel datasetId={dataset.id} builtLayers={builtLayers} showPreview={false} onRebuild={canEdit ? (l) => { void rebuildLayer(l); } : undefined} />
+                <ExplorePanel datasetId={dataset.id} builtLayers={builtLayers} showPreview={false} onRebuild={canEdit ? (l) => { void rebuildLayer(l); } : undefined} onRematerialize={dataset.tier !== 'dataset' && user && roleAtLeast(user.role, 'builder') ? () => { void rematerialize(); } : undefined} />
               </>
             ) : null}
 

@@ -10,7 +10,7 @@ import { builtLayerFqn } from '@tabs/data/lib/store';
 import { queryRun } from '@core/infra/governed';
 import { routeFor } from '@core/infra/trino-source';
 import type { Layer } from '@tabs/data/lib/index';
-import { refusalForError } from '@tabs/data/lib/table-presence';
+import { viewRefusalForError } from '@tabs/data/lib/table-presence';
 import {
   assembleProfile,
   parseDescribe,
@@ -95,11 +95,12 @@ export const GET = withRoute<{ id: string }>(async ({ user, params, req }) => {
     columns = parseDescribe(describe);
   } catch (e) {
     // The registry knows this version, but its physical table isn't queryable. Answer calmly
-    // rather than 5xx, and say WHICH case it is (never the raw engine text for these two):
-    //   missing (SCHEMA_NOT_FOUND / TABLE_NOT_FOUND on this FQN) -> the coded "rebuild the layer";
-    //   denied (PERMISSION_DENIED)                               -> the coded "no read access";
-    //   anything else                                            -> the engine's own message.
-    const refusal = refusalForError(e, fqn, layer);
+    // rather than 5xx, and say WHICH case it is (never the raw engine text for these):
+    //   missing, personal dataset (its lane)   -> the coded "rebuild the layer";
+    //   missing, governed dataset (domain copy) -> the coded "re-materialize the domain copy";
+    //   denied (PERMISSION_DENIED)              -> the coded "no read access";
+    //   anything else, or a connected table     -> the engine's own message.
+    const refusal = viewRefusalForError(e, fqn, layer, dataset);
     return NextResponse.json({
       datasetId: id,
       name: dataset.name,
@@ -107,7 +108,7 @@ export const GET = withRoute<{ id: string }>(async ({ user, params, req }) => {
       fqn,
       available: false,
       ...(refusal
-        ? { layerState: refusal.state, code: refusal.code, params: refusal.params, reason: refusal.error }
+        ? { layerState: refusal.state, target: refusal.target, code: refusal.code, params: refusal.params, reason: refusal.error }
         : { reason: `This ${layer} version isn't queryable yet (${(e as Error).message}).` }),
     });
   }

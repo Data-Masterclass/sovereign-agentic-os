@@ -172,7 +172,9 @@ export type ApprovalEffect = {
   applied: string;
   live: boolean;
   standingPolicyId?: string;
-  publish?: { ok: boolean; fqn: string; error?: string; mode?: string };
+  /** `code` + `params`: a coded refusal before the publish ran (`data.tableMissing` /
+   *  `data.tableAccessDenied` + `{layer}`) — the card renders `server.<code>` in the reader's language. */
+  publish?: { ok: boolean; fqn: string; error?: string; mode?: string; code?: string; params?: { layer: string } };
   /**
    * THE AUDITED NO-SCAN HATCH (2026-11-19). Set on an `app_deploy` approval that an ADMIN
    * approved while the software security scan was `unavailable` — i.e. no scanner engine ran, so

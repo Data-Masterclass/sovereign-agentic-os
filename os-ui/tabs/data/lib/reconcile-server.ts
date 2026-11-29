@@ -5,8 +5,8 @@ import 'server-only';
 import { offlineMockAllowed, refuseOfflineMock } from '@core/kernel/offline-mock';
 import { probeLanePresence, queryToolReachable, realTrino } from '@tabs/data/lib/build/live-clients';
 import { laneFqn } from '@tabs/data/lib/store-fqn';
-import { layerStatesFrom, type LayerTableState } from '@tabs/data/lib/table-presence';
-import { LAYERS, type Layer } from '@tabs/data/lib/dataset-schema';
+import { laneLayerStatesWith, type LaneStateCache, type LayerTableState } from '@tabs/data/lib/table-presence';
+import type { Layer } from '@tabs/data/lib/dataset-schema';
 import { listGovernedDatasets } from '@tabs/data/lib/store';
 import { rematerializeDomainTableLive } from '@tabs/data/lib/publish-server';
 import { reconcileDomainTables, type ReconcileReport } from '@tabs/data/lib/reconcile';
@@ -82,6 +82,14 @@ export async function domainTableMissing(d: Dataset): Promise<boolean> {
   return !present;
 }
 
+/** The process-wide lane-state cache (survives HMR, like the profile route's cache). */
+const LANE_CACHE_KEY = Symbol.for('soa.data.laneStateCache');
+function laneCache(): LaneStateCache {
+  const g = globalThis as unknown as Record<symbol, LaneStateCache | undefined>;
+  if (!g[LANE_CACHE_KEY]) g[LANE_CACHE_KEY] = new Map();
+  return g[LANE_CACHE_KEY]!;
+}
+
 /**
  * READ-TIME layer state for the single-dataset DETAIL read (2026-11-29): the registry's
  * `versions.<layer>.built` says a layer WAS built; this asks the engine whether each built
@@ -90,23 +98,20 @@ export async function domainTableMissing(d: Dataset): Promise<boolean> {
  *
  * Derived, never written back: the stored `built` flag stays the record of what was built (the
  * prior-layer gates, lineage and version history read it), and an engine answer can be
- * transient, so a probe must not rewrite the registry. Only a PERSONAL dataset's OWNER is probed (a personal lane
- * is readable by its owner alone; anyone else would read `denied`, which says nothing about the
- * table). Connected datasets have no lane. An unreachable engine returns `{}`: no state is
- * claimed rather than a guessed one. Each layer is classified (present, missing, denied, error).
+ * transient, so a probe must not rewrite the registry. Only a PERSONAL dataset's OWNER is probed
+ * (a personal lane is readable by its owner alone). A GOVERNED dataset is served from its domain
+ * copy (`domainTableMissing`) and may legitimately have no lane (seeded straight into the domain
+ * schema); its lane source is checked where it matters, by the publish / re-materialize pre-flight.
+ * Bounded: one overall deadline (`LANE_STATE_DEADLINE_MS`) and a short per-layer cache, so opening
+ * a dataset never waits on a slow engine; a miss is "unknown" (`{}`), never "missing".
  */
 export async function laneLayerStates(
   d: Dataset,
   user: { id: string; domains: string[] },
 ): Promise<Partial<Record<Layer, LayerTableState>>> {
-  // A GOVERNED dataset is served from its domain copy (probed by `domainTableMissing`), and may
-  // legitimately have no lane at all (seeded straight into the domain schema): probing its lane
-  // would cry "missing" over tables nobody reads. Its lane source is checked where it matters —
-  // the publish / re-materialize pre-flight.
-  if (d.connected || d.tier !== 'dataset' || user.id !== d.owner) return {};
-  const fqns: Partial<Record<Layer, string>> = {};
-  for (const layer of LAYERS) if (d.versions[layer].built) fqns[layer] = laneFqn(d, layer);
-  if (Object.keys(fqns).length === 0) return {};
-  if (!(await queryToolReachable())) return {};
-  return layerStatesFrom(await probeLanePresence(fqns, d.owner, user.domains));
+  return laneLayerStatesWith(d, user, (layer) => laneFqn(d, layer), {
+    reachable: queryToolReachable,
+    probe: (fqns) => probeLanePresence(fqns, d.owner, user.domains),
+    cache: laneCache(),
+  });
 }

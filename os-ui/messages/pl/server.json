@@ -269,7 +269,8 @@
       "nothingToPublish": "Nie ma czego opublikować — najpierw zbuduj wersję srebrną lub złotą"
     },
     "tableMissing": "W katalogu brakuje tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Odbuduj warstwę {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}}, aby ją przywrócić.",
-    "tableAccessDenied": "Nie masz dostępu do odczytu tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Poproś o dostęp jego właściciela lub admina domeny."
+    "tableAccessDenied": "Nie masz dostępu do odczytu tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Poproś o dostęp jego właściciela lub admina domeny.",
+    "domainCopyMissing": "W katalogu brakuje współdzielonej kopii domeny tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Zmaterializuj ją ponownie, aby ją przywrócić."
   },
   "query": {
     "missingSql": "Brak SQL"

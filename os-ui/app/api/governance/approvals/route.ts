@@ -8,7 +8,7 @@ import { errorBody, isServerCode } from '@core/kernel/server-message';
 import { beginApply, decide, decisionSettled, endApply, ensureHydrated, getApproval, listApprovals, recordEffect } from '@core/policy/approvals';
 import { canApprove, canSee, canWithdraw, roleLabel } from '@core/policy/roles';
 import { withdrawHeldCall } from '@core/policy/withdraw';
-import { applyEffect } from '@core/policy/effects';
+import { applyEffect, publishRefusalReply } from '@core/policy/effects';
 import { buildEffectDeps } from '@core/policy/ladder';
 import { record as audit } from '@core/policy/audit';
 import { remember } from '@core/policy/standing';
@@ -146,6 +146,15 @@ export async function POST(req: Request) {
         detail: { approvalId: target.id, kind: target.kind, publish: effect.publish },
       });
       recordEffect(target.id, { applied: effect.applied, live: false, publish: effect.publish });
+      // Refused before anything ran (the source layer table is missing / unreadable): the coded
+      // envelope with 409 / 403, so the inbox shows the translated "rebuild the layer" message.
+      const refusal = publishRefusalReply(effect.publish);
+      if (refusal) {
+        return NextResponse.json(
+          { approval: { ...getApproval(target.id) }, applied: null, ...refusal.body, publish: effect.publish },
+          { status: refusal.status },
+        );
+      }
       return NextResponse.json(
         { approval: { ...getApproval(target.id) }, applied: null, error: effect.applied, publish: effect.publish },
         { status: 502 },
