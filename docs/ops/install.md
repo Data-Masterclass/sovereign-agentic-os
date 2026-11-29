@@ -137,3 +137,58 @@ public is the owner's decision; they are private today:
   - `ImagePullBackOff` for a public image means the node cannot reach the registry. See the proxy section above.
   - `Pending` with "Insufficient memory" means the Docker VM is too small. Give it more memory, or free disk with
     `docker builder prune -af`.
+
+## Upgrading an install that ran Polaris in-memory
+
+**Who is affected.** Installs whose Polaris ran `polaris.persistenceType: in-memory` before the chart made
+`relational-jdbc` the default (commit 89e555e33, shipped with #414/#415) — the local/kind profile, `scripts/os up`
+pilots and the dev cluster did. An install that already ran `relational-jdbc` (production) is not affected.
+
+**What happens.** After the upgrade Polaris keeps its catalog in Postgres, but that catalog starts EMPTY: the
+in-memory one held every namespace and table registration and is gone. The Iceberg tables themselves are still in the
+bucket (`s3://lakehouse/wh/<namespace>/<table-dir>/metadata/*.metadata.json`), so os-ui still shows datasets as
+built while promote and materialize fail with Trino `SCHEMA_NOT_FOUND` (for example `personal_<uid>` or `platform`).
+
+**The hook recovers it.** The post-install/post-upgrade hook `polaris-catalog-recover` (weight 12: after the catalog
+exists, before `dbt-build` and `northpeak-marts-init` create tables) lists the table dirs under
+`polaris.catalog.baseLocation` and registers each table that is missing from the catalog at its newest metadata
+file, through Polaris' `registerTable` — the files are not rewritten. Rules:
+
+- table name = dir name, minus a trailing `-<32 hex>` (Trino writes that suffix; pyiceberg and dlt do not);
+- a table that **is** in the catalog is never dropped, overwritten or re-pointed, whatever its dir holds;
+- a dir without a `*.metadata.json`, two dirs that map to the same unregistered name (for example
+  `sales/raw_orders-<a>` and `sales/raw_orders-<b>`) and a dir whose newest-by-time metadata is not its highest
+  version are **skipped and reported**, never guessed;
+- only tables whose newest metadata was written **before the cutoff** are registered. The cutoff is the catalog's
+  `createTimestamp`: the switch lost only tables written before the JDBC catalog existed, while a table written after
+  it and now missing was dropped from that catalog (a drop without purge keeps its files) and stays dropped. Set
+  `polaris.catalogRecovery.writtenBefore` (RFC 3339) only if you know better;
+- a missing namespace is created first. On a healthy install every run ends `registered=0`.
+
+Its log ends with `SUMMARY registered=<n> present=<n> skipped=<n> failed=<n>`, one line per dir above it. A failed
+register fails the hook (and the upgrade), and the Job stays for inspection
+([failed-install-hooks.md](../runbooks/failed-install-hooks.md)).
+
+Values: `polaris.catalogRecovery.enabled` (default `true`; `false` is the rollback — neither the Job nor its
+ConfigMap renders), `.dryRun` (`true`: log only), `.writtenBefore`.
+
+**Verify.**
+
+```bash
+kubectl -n agentic-os logs job/polaris-catalog-recover   # only while it exists: a successful hook Job is deleted
+scripts/ops/polaris-recover-catalog.sh --context <ctx>   # dry run: expect "would-register=0"
+```
+
+Then, as the dataset's owner, read one recovered table through Trino (Data tab, or `query_data`); OPA still governs
+`personal_<uid>`, so another user is still refused.
+
+**Run it by hand.** `scripts/ops/polaris-recover-catalog.sh` runs the same script from your checkout inside the
+data-runner pod, so it needs no Job and creates no object. It is a dry run unless you pass `--apply`, refuses a
+missing, unknown or duplicated `--context`, and pins `--context` on every `kubectl` call. The Polaris root
+credential goes to the pod on stdin, never on a command line or the screen.
+
+```bash
+scripts/ops/polaris-recover-catalog.sh --context <ctx>            # report only
+scripts/ops/polaris-recover-catalog.sh --context <ctx> --apply    # register
+scripts/ops/polaris-recover-catalog.sh --context <ctx> --apply --written-before 2026-11-28T00:00:00Z
+```

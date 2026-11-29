@@ -147,6 +147,19 @@ services:
       interval: 3s
       retries: 40
 
+  # The catalog-recovery hook Job (polaris-catalog-recover): the data-runner image (boto3), the env and the script
+  # the chart renders. Started only by tests/lakehouse/catalog-recover.sh (profile `recover`).
+  catalog-recover:
+    <<: *ro
+    build: ../../images/extensions/data-runner
+    profiles: [recover]
+    user: "1000"
+    env_file: ["${LH_WORK}/env/catalog-recover.env"]
+    volumes: ["${LH_WORK}/recover:/recover:ro", "./:/lh-tests:ro"]
+    tmpfs: ["/tmp:uid=1000"]
+    networks: [lh]
+    depends_on: { catalog-init: { condition: service_completed_successfully } }
+
 volumes:
   bootstrap-state: {}
 

@@ -12,6 +12,7 @@ The chart does part of its setup in Helm **hooks** — Jobs Helm runs after the 
 | `register-opensearch-*`, `opensearch-orphan-cleanup`, `opa-reassert-principals` | post-install, post-upgrade | 1–3 | snapshot repos, OPA principals |
 | `polaris-catalog-init` | post-install, post-upgrade | 10 | the `lakehouse` Iceberg catalog |
 | `polaris-purge` | post-install, post-upgrade | 11 | the delete-window principal (on/off) |
+| `polaris-catalog-recover` | post-install, post-upgrade (`polaris.catalogRecovery.enabled`) | 12 | re-registers tables lost by an in-memory catalog ([install.md](../ops/install.md#upgrading-an-install-that-ran-polaris-in-memory)) |
 | `dbt-build` | **post-install only** | 15 | demo dbt project |
 | `northpeak-marts-init` | **post-install only** | 20 | the Northpeak gold mart (ensures the catalog itself first) |
 

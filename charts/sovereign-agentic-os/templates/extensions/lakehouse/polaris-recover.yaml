@@ -1,0 +1,105 @@
+{{- if and .Values.polaris.enabled .Values.polaris.catalogRecovery.enabled }}
+{{- /*
+  SPDX-License-Identifier: Apache-2.0
+  Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+
+  CATALOG RECOVERY (incident 2026-11-29). An install that ran Polaris `in-memory` and upgraded to the
+  relational-jdbc default starts with an EMPTY JDBC catalog; its Iceberg tables are still under
+  polaris.catalog.baseLocation but no longer registered, so Trino answers SCHEMA_NOT_FOUND.
+
+  This hook runs files/polaris/recover_catalog.py: boto3 lists the table dirs, the Polaris REST API
+  (registerTable) registers each one that is missing at its newest metadata file. Registered tables are
+  never dropped, overwritten or re-pointed; ambiguous, metadata-less and post-cutoff dirs are skipped and
+  reported. Idempotent: on a healthy install every run ends `registered=0`. Weight 12: after the catalog
+  exists (polaris-catalog-init, 10) and before anything creates tables (dbt-build 15, marts-init 20), so a
+  re-created empty table never shadows a recoverable one.
+
+  Credentials: the Polaris root principal (BOOTSTRAP_CREDS) and the object-storage keys, both by
+  secretKeyRef from the Secrets the other Polaris hooks read — never a plain value. The pod carries
+  component `polaris-recover`, which polaris-allow-callers and object-storage-allow-callers admit.
+  Operator twin (dry run by default): scripts/ops/polaris-recover-catalog.sh.
+*/}}
+{{- $pl := .Values.polaris }}
+{{- $rc := $pl.catalogRecovery }}
+{{- with $rc.writtenBefore }}
+{{- if not (regexMatch "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$" (toString .)) }}
+{{- fail (printf "polaris.catalogRecovery.writtenBefore %q must be an RFC 3339 timestamp with a timezone (e.g. 2026-11-28T00:00:00Z), or empty for the catalog's createTimestamp" (toString .)) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: polaris-catalog-recover
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "polaris-recover") | nindent 4 }}
+data:
+  recover_catalog.py: |
+{{ .Files.Get "files/polaris/recover_catalog.py" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-catalog-recover
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "polaris-recover") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "12"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  # Deterministic: a retry sees the same bucket and catalog. A failed run stays for inspection.
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "soa.selectorLabels" (dict "ctx" . "component" "polaris-recover") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "soa.podSecurityContext" . | nindent 8 }}
+        runAsUser: 1000
+      containers:
+        - name: catalog-recover
+          image: {{ include "soa.dataRunnerImage" . | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          command: ["python3", "/recover/recover_catalog.py"]
+          env:
+            - { name: HOME, value: /tmp }
+            - name: BOOTSTRAP_CREDS
+              valueFrom: { secretKeyRef: { name: {{ $pl.secretName }}, key: POLARIS_BOOTSTRAP_CREDENTIALS } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: {{ .Values.objectStorage.secretName }}, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.objectStorage.secretName }}, key: AWS_SECRET_ACCESS_KEY } }
+            - { name: CATALOG, value: {{ $pl.catalog.name | quote }} }
+            - { name: BASE_LOCATION, value: {{ $pl.catalog.baseLocation | quote }} }
+            - { name: S3_ENDPOINT, value: {{ include "soa.s3Endpoint" . | quote }} }
+            - { name: S3_REGION, value: {{ $pl.s3.region | quote }} }
+            - { name: POLARIS_CATALOG_API, value: "http://polaris:8181" }
+            - { name: RECOVER_DRY_RUN, value: {{ ternary "true" "false" (eq $rc.dryRun true) | quote }} }
+            - { name: RECOVER_WRITTEN_BEFORE, value: {{ $rc.writtenBefore | default "" | toString | quote }} }
+          volumeMounts:
+            - { name: script, mountPath: /recover, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 25m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: script
+          configMap: { name: polaris-catalog-recover }
+        - name: tmp
+          emptyDir: {}
+{{- end }}

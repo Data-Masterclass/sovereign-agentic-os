@@ -16,6 +16,7 @@ harness runs the config that ships. Writes:
   opa/<mount>/...             the OPA Deployment's ConfigMaps, at their mount paths
   env/<container>.env         each container's env, secretKeyRefs resolved from the harness secrets
   sh/<container>.sh           the `sh -c` script of each scripted container (Polaris bootstrap, catalog init)
+  recover/recover_catalog.py  the catalog-recovery hook's script, from its ConfigMap
 
 The secrets the chart expects from outside (object store keys, the Polaris JDBC user) are
 generated per run by up.sh and passed in through the environment; they exist only in this stack.
@@ -230,6 +231,15 @@ def main(out, extra):
         write(os.path.join(out, 'sh', 'catalog-purge.sh'), script(pc))
         env['LH_PURGE_IMAGE'] = pc['image']
     env['LH_CURL_IMAGE'] = ci['image']
+
+    # The catalog-recovery hook (incident 2026-11-29): its env and the script its ConfigMap mounts at /recover,
+    # for catalog_recover_int.py (run in the `catalog-recover` service, the data-runner image).
+    rpod = find(docs, 'Job', 'polaris-catalog-recover')['spec']['template']['spec']
+    rcon = next(c for c in rpod['containers'] if c['name'] == 'catalog-recover')
+    if rcon['command'] != ['python3', '/recover/recover_catalog.py']:
+        raise SystemExit(f"render.py: polaris-catalog-recover command changed: {rcon['command']}")
+    write(os.path.join(out, 'env', 'catalog-recover.env'), env_file(rcon, sec))
+    materialise(rpod, rcon, cms, os.path.join(out, 'recover'), strip='/recover', sec=sec)
 
     # Object store: the chart's bundled MinIO (its STS is what Polaris 1.1 vends credentials
     # through) and the chart's bucket-init Job.
