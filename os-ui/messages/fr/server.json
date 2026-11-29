@@ -267,7 +267,9 @@
       "goldNeedsOutput": "Choisis au moins une colonne ou une mesure pour la table or",
       "duplicateOutput": "Deux sorties portent toutes deux le nom « {name} »",
       "nothingToPublish": "Rien à publier — construis d’abord une version argent ou or"
-    }
+    },
+    "tableMissing": "La table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données est absente du catalogue. Reconstruis la couche {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} pour la rétablir.",
+    "tableAccessDenied": "Tu n’as pas accès en lecture à la table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données. Demande l’accès à son propriétaire ou à un admin de domaine."
   },
   "query": {
     "missingSql": "SQL manquant"

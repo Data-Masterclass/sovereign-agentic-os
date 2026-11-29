@@ -267,7 +267,9 @@
       "goldNeedsOutput": "pick at least one column or measure for the Gold table",
       "duplicateOutput": "two outputs both named ''{name}''",
       "nothingToPublish": "nothing to publish — build a Silver or Gold version first"
-    }
+    },
+    "tableMissing": "The {layer, select, bronze {bronze} silver {silver} gold {gold} other {{layer}}} table of this dataset is missing in the catalog. Rebuild the {layer, select, bronze {bronze} silver {silver} gold {gold} other {{layer}}} layer to restore it.",
+    "tableAccessDenied": "You don't have read access to the {layer, select, bronze {bronze} silver {silver} gold {gold} other {{layer}}} table of this dataset. Ask its owner or a domain admin for access."
   },
   "query": {
     "missingSql": "Missing SQL"

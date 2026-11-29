@@ -267,7 +267,9 @@
       "goldNeedsOutput": "Wähle mindestens eine Spalte oder ein Maß für die Gold-Tabelle",
       "duplicateOutput": "Zwei Ausgaben heißen beide „{name}“",
       "nothingToPublish": "Nichts zu veröffentlichen – baue zuerst eine Silber- oder Gold-Version"
-    }
+    },
+    "tableMissing": "Die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes fehlt im Katalog. Baue die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Schicht neu, um sie wiederherzustellen.",
+    "tableAccessDenied": "Du hast keinen Lesezugriff auf die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes. Bitte den Eigentümer oder einen Domänen-Admin um Zugriff."
   },
   "query": {
     "missingSql": "SQL fehlt"

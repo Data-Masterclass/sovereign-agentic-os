@@ -2,7 +2,7 @@
  * Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
  */
 import 'server-only';
-import { trinoSqlError } from '@core/mcp/trino-sql-error';
+import { trinoSqlError, TABLE_MISSING_CODE, TABLE_MISSING_HINT, TABLE_DENIED_CODE, TABLE_DENIED_HINT } from '@core/mcp/trino-sql-error';
 import type { CurrentUser } from '@core/kernel/auth';
 import type { ChatArtifact } from '@core/runtime/chat-artifacts';
 import { ROLES, canPromote, type Role } from '@core/kernel/session';
@@ -756,6 +756,11 @@ export function structuredError(e: unknown): ToolError {
   if (typed === 'not_built') {
     return { code: 'not_built', reason, hint: 'The dataset is registered as served but its domain table was never written (or was removed). A domain admin re-promotes it to write the domain copy; until then there is no number to read.' };
   }
+  // A dataset layer whose Iceberg table is gone from the catalog (or unreadable for this identity),
+  // found by the pre-flight probe before a publish / re-materialize ran (tabs/data/lib/table-presence.ts):
+  // typed and kept apart, so a client rebuilds the layer for `missing` and asks for access for `denied`.
+  if (typed === TABLE_MISSING_CODE) return { code: TABLE_MISSING_CODE, reason, hint: TABLE_MISSING_HINT };
+  if (typed === TABLE_DENIED_CODE) return { code: TABLE_DENIED_CODE, reason, hint: TABLE_DENIED_HINT };
   // A Trino SQL error (unknown function, syntax, missing column/table): the caller's SQL is wrong
   // in Trino's dialect. Typed so an agent can fix and retry instead of reading "Unexpected failure".
   const sqlError = trinoSqlError(reason);

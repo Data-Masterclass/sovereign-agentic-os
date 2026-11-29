@@ -1031,5 +1031,9 @@
     "landedVerified": "arrivato · verificato",
     "beforeCommit": "prima della conferma",
     "continue": "Continua"
+  },
+  "tableMissing": {
+    "rebuild": "Ricostruisci il livello {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}}",
+    "rebuildFailed": "La ricostruzione del livello {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} non è riuscita."
   }
 }

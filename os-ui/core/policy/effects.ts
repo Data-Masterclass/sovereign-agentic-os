@@ -52,7 +52,8 @@ export type EffectResult = {
   /** Set when the effect created an OPA grant (access requests). */
   grant?: { principal: string; tool: string };
   /** Set by the physical dataset publish (T8) — ok/fqn/error for honest status. */
-  publish?: { ok: boolean; fqn: string; error?: string; mode?: string };
+  /** `code` + `params`: a coded refusal before anything ran (e.g. `data.tableMissing` — the source layer table is gone). */
+  publish?: { ok: boolean; fqn: string; error?: string; mode?: string; code?: string; params?: { layer: string } };
   /** Set by a dataset tier change: the immediate OPA governance push and, if it failed, its warning. */
   policyPush?: { ok: boolean; fqn: string; visibility: string; code?: string; detail?: string; warning?: string };
 };
@@ -297,7 +298,7 @@ export async function applyEffect(a: Approval, approver: EffectApprover, deps: E
           ok: false,
           applied: `Physical publish FAILED — “${req.datasetName}” stays a private dataset (tier unchanged): ${out.error}`,
           live: false,
-          publish: { ok: false, fqn: out.fqn, error: out.error, mode: out.mode },
+          publish: { ok: false, fqn: out.fqn, error: out.error, mode: out.mode, ...(out.code ? { code: out.code } : {}), ...(out.params ? { params: out.params } : {}) },
           audit: {
             action: 'approve',
             subject: req.datasetName,

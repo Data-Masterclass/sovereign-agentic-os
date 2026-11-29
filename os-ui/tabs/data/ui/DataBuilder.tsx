@@ -20,6 +20,7 @@ import QualityFixPanel from '@tabs/data/ui/QualityFixPanel';
 import BuildResultDialog, { type BuildResult } from '@tabs/data/ui/BuildResultDialog';
 import QueryError from '@tabs/data/ui/QueryError';
 import { shouldAutoGold } from '@tabs/data/lib/auto-gold';
+import { rebuildActionFor, TABLE_MISSING_CODE, type LayerTableState } from '@tabs/data/lib/table-presence';
 import AiAction, { type CleanDraft, type DefineDraft } from '@tabs/data/ui/StageAssistant';
 import LifecycleActions from '@core/ui/lifecycle/LifecycleActions';
 import DatasetVersions from '@tabs/data/ui/DatasetVersions';
@@ -39,7 +40,7 @@ import type { GoldSpec } from '@tabs/data/lib/dataset-schema';
 const DATA_MODE_KEY = 'data.viewMode';
 
 type Layer = 'bronze' | 'silver' | 'gold';
-type VersionState = { built: boolean; updatedAt: string | null; artifact: string | null };
+type VersionState = { built: boolean; passThrough?: boolean; updatedAt: string | null; artifact: string | null };
 type ColumnDoc = { name: string; description: string; personalData?: boolean };
 type DataCheckRule = 'not_null' | 'not_blank' | 'unique' | 'accepted_values' | 'range' | 'reference';
 type DataCheck = {
@@ -575,6 +576,7 @@ export default function DataBuilder({
   const [showDataVersions, setShowDataVersions] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('panel') === 'versions');
   const [shareBusy, setShareBusy] = useState(false);
 
+  const [layerState, setLayerState] = useState<Partial<Record<Layer, LayerTableState>>>({});
   const load = useCallback(async () => {
     setLoadErr('');
     try {
@@ -585,6 +587,9 @@ export default function DataBuilder({
       const dsData = await dsRes.json();
       if (!dsRes.ok) { setLoadErr(serverMsg(dsData, t('builder.errors.load'))); return; }
       setDataset(dsData.dataset);
+      // Read-time table state of each built layer (the detail route probes the owner's lane):
+      // a `missing` layer is shown as missing with its Rebuild action, never as built.
+      setLayerState((dsData.layerState ?? {}) as Partial<Record<Layer, LayerTableState>>);
       setDesc(dsData.dataset.description ?? '');
       setCols(
         dsData.dataset.columns?.length
@@ -671,14 +676,21 @@ export default function DataBuilder({
   // gold-join route's `rematerializeOnly` repair mode; on ✓ it reloads so the STALE banner clears.
   const [rematBusy, setRematBusy] = useState(false);
   const [rematErr, setRematErr] = useState('');
+  // The layer the re-materialize found missing (coded `data.tableMissing`) — offered a Rebuild.
+  const [rematMissing, setRematMissing] = useState<Layer | null>(null);
   const rematerialize = useCallback(async () => {
-    setRematErr(''); setRematBusy(true);
+    setRematErr(''); setRematMissing(null); setRematBusy(true);
     try {
       const res = await fetch(`/api/data/datasets/${datasetId}/gold-join`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rematerializeOnly: true }),
       });
       const data = await res.json();
-      if (!res.ok) { setRematErr(serverMsg(data, data?.domainTable?.reason ?? t('builder.errors.rematerialize'))); return; }
+      if (!res.ok) {
+        setRematErr(serverMsg(data, data?.domainTable?.reason ?? t('builder.errors.rematerialize')));
+        const missingLayer = data?.code === TABLE_MISSING_CODE ? data?.params?.layer : null;
+        if (missingLayer === 'bronze' || missingLayer === 'silver' || missingLayer === 'gold') setRematMissing(missingLayer);
+        return;
+      }
       await load();
     } catch (e) { setRematErr((e as Error).message); } finally { setRematBusy(false); }
   }, [datasetId, load, t]);
@@ -1033,6 +1045,36 @@ export default function DataBuilder({
     setLanded(true);
   }, [dataset, ctx, landed]);
 
+  // REBUILD a layer whose table is missing from the catalog — through the EXISTING build doors
+  // only (`rebuildActionFor`): a pass-through Silver/Gold re-runs the same governed
+  // `POST /version {layer, passThrough:true}` the auto-Gold step uses; Bronze or an authored
+  // Silver/Gold opens its builder (Edit), whose Build/Rebuild button is the entry point.
+  const [rebuilding, setRebuilding] = useState<Layer | null>(null);
+  const [rebuildErr, setRebuildErr] = useState('');
+  const rebuildLayer = useCallback(async (l: Layer) => {
+    if (!dataset) return;
+    setRebuildErr('');
+    if (rebuildActionFor(dataset.versions, l) === 'editor') { setMode('edit'); return; }
+    setRebuilding(l);
+    try {
+      const res = await fetch(`/api/data/datasets/${datasetId}/version`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ layer: l, passThrough: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error || (data.build && !data.build.ok)) {
+        setRebuildErr(serverMsg(data, t('tableMissing.rebuildFailed', { layer: l })));
+        return;
+      }
+      setRematMissing(null);
+      await load();
+    } catch (e) {
+      setRebuildErr((e as Error).message);
+    } finally {
+      setRebuilding(null);
+    }
+  }, [dataset, datasetId, load, serverMsg, t]);
+
   // Ground "Ask the OS" on the dataset + mode currently open here, so a request like
   // "document the columns" acts on THIS dataset without asking for an id. The internal
   // stage id stays 'publish' (View) / 'harmonize' (Edit) so stored anchors + routes never move.
@@ -1352,6 +1394,18 @@ export default function DataBuilder({
         </div>
       ) : null}
       {shareErr ? <div className="error" style={{ marginTop: -6, marginBottom: 12 }}>{shareErr}</div> : null}
+      {/* A built layer whose table the catalog lost (read-time probe): say so, offer the rebuild. */}
+      {builtLayers.filter((l) => layerState[l] === 'missing').map((l) => (
+        <div key={l} className="row" role="alert" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8 }}>
+          <span style={{ fontSize: 13 }}>{serverMsg({ code: TABLE_MISSING_CODE, params: { layer: l } }, '')}</span>
+          {canEdit ? (
+            <button className="btn sm" disabled={rebuilding !== null} onClick={() => { void rebuildLayer(l); }}>
+              {rebuilding === l ? <span className="spin" /> : t('tableMissing.rebuild', { layer: l })}
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {rebuildErr ? <div className="error" style={{ marginBottom: 12 }}>{rebuildErr}</div> : null}
       {dataset.tier === 'asset' && (isAdmin || canEdit) ? (
         <PersonalDataCertifyCheck
           status={pdStatus}
@@ -1921,7 +1975,7 @@ export default function DataBuilder({
             {builtLayers.length > 0 ? (
               <>
                 <div className="section-title" style={{ marginTop: 24 }}>{t('builder.view.statistics')}</div>
-                <ExplorePanel datasetId={dataset.id} builtLayers={builtLayers} showPreview={false} />
+                <ExplorePanel datasetId={dataset.id} builtLayers={builtLayers} showPreview={false} onRebuild={canEdit ? (l) => { void rebuildLayer(l); } : undefined} />
               </>
             ) : null}
 
@@ -2064,6 +2118,11 @@ export default function DataBuilder({
             <span className="muted" style={{ fontSize: 12 }}>{t('builder.about.builderMust')}</span>
           )}
           {rematErr ? <span className="error" role="alert" style={{ fontSize: 12 }}>{rematErr}</span> : null}
+          {rematMissing && canEdit ? (
+            <button className="btn sm" disabled={rebuilding !== null} onClick={() => { void rebuildLayer(rematMissing); }}>
+              {rebuilding === rematMissing ? <span className="spin" /> : t('tableMissing.rebuild', { layer: rematMissing })}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>

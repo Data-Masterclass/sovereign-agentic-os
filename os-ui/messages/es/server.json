@@ -267,7 +267,9 @@
       "goldNeedsOutput": "Elige al menos una columna o medida para la tabla de oro",
       "duplicateOutput": "Dos salidas se llaman ambas «{name}»",
       "nothingToPublish": "Nada que publicar: construye primero una versión de plata u oro"
-    }
+    },
+    "tableMissing": "Falta en el catálogo la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Reconstruye la capa {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} para restaurarla.",
+    "tableAccessDenied": "No tienes acceso de lectura a la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Pide acceso a su propietario o a un admin de dominio."
   },
   "query": {
     "missingSql": "Falta el SQL"

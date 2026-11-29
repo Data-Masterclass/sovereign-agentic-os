@@ -267,7 +267,9 @@
       "goldNeedsOutput": "Wybierz co najmniej jedną kolumnę lub miarę dla tabeli złotej",
       "duplicateOutput": "Dwa wyniki mają tę samą nazwę „{name}”",
       "nothingToPublish": "Nie ma czego opublikować — najpierw zbuduj wersję srebrną lub złotą"
-    }
+    },
+    "tableMissing": "W katalogu brakuje tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Odbuduj warstwę {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}}, aby ją przywrócić.",
+    "tableAccessDenied": "Nie masz dostępu do odczytu tabeli warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} tego zbioru danych. Poproś o dostęp jego właściciela lub admina domeny."
   },
   "query": {
     "missingSql": "Brak SQL"

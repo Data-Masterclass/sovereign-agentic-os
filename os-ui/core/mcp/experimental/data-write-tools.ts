@@ -44,7 +44,7 @@ import { proposeFixes, applyFixes, dqComplete, type FixApplyInput } from '@tabs/
 import { DATA_CHECK_RULES } from '@tabs/data/lib/index';
 import { queryRun, executeRun, authorize } from '@core/infra/governed';
 import { routeFor } from '@core/infra/trino-source';
-import { publishPromotionLive } from '@tabs/data/lib/publish-server';
+import { publishPromotionLive, publishRefusalError } from '@tabs/data/lib/publish-server';
 import { reconcileDomainTablesLive } from '@tabs/data/lib/reconcile-server';
 import { enqueue, getApproval, decide, listApprovals } from '@core/policy/approvals';
 import { ingestAndRegisterBronze } from '@tabs/data/lib/ingest';
@@ -409,6 +409,12 @@ const tools: McpTool[] = [
       // promoted dataset whose domain table is missing/stale — no build, no spec needed.
       if (args.rematerializeOnly === true) {
         const out = await rematerializeDomainTableService(p, datasetId);
+        // The source layer table is gone / unreadable: the typed refusal, not a stale-state payload.
+        const dt = out.domainTable;
+        if (!out.ok && dt.code) {
+          const refusal = publishRefusalError({ error: dt.reason ?? '', code: dt.code, params: dt.params });
+          if (refusal) throw refusal;
+        }
         return { ok: out.ok, domainTable: out.domainTable };
       }
 

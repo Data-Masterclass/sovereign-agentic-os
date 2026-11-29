@@ -1031,5 +1031,9 @@
     "landedVerified": "trafiło · zweryfikowane",
     "beforeCommit": "przed zatwierdzeniem",
     "continue": "Dalej"
+  },
+  "tableMissing": {
+    "rebuild": "Odbuduj warstwę {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}}",
+    "rebuildFailed": "Odbudowa warstwy {layer, select, bronze {brąz} silver {srebro} gold {złoto} other {{layer}}} się nie powiodła."
   }
 }

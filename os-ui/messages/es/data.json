@@ -1031,5 +1031,9 @@
     "landedVerified": "llegado · verificado",
     "beforeCommit": "antes de confirmar",
     "continue": "Continuar"
+  },
+  "tableMissing": {
+    "rebuild": "Reconstruir la capa {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}}",
+    "rebuildFailed": "La reconstrucción de la capa {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} no se completó."
   }
 }
