@@ -298,6 +298,29 @@ rc_is "NEGATIVE TWIN: k3s installed, API down, no label: refused" 1
 check "named" "MARKER_UNREADABLE" "$out"
 absent "no change at all" "ufw " "$log"
 
+echo "== the env check runs whatever --phases says (a phase subset cannot skip it)"
+for ph in k3s firewall addons marker; do
+  new_root; mkdir -p "$ROOT/etc/rancher/k3s"
+  printf 'node-label:\n  - "sovereign-os/environment=hetzner-dev"\n' > "$ROOT/etc/rancher/k3s/config.yaml"
+  cp "$ROOT/etc/rancher/k3s/config.yaml" "$TMP/cfg-before"
+  boot --env hetzner-prod --platform dedicated --local --phases "$ph" --dry-run "${COMMON[@]}"
+  rc_is "NEGATIVE TWIN: --phases $ph --dry-run on a node labelled hetzner-dev is refused" 1
+  check "named" "WRONG_ENV_MARKER: this node is labelled sovereign-os/environment=hetzner-dev" "$out"
+  boot --env hetzner-prod --platform dedicated --local --phases "$ph" --yes "${COMMON[@]}"
+  rc_is "NEGATIVE TWIN: --phases $ph --yes on a node labelled hetzner-dev is refused" 1
+  holds "and config.yaml is untouched (--phases $ph)" cmp -s "$TMP/cfg-before" "$ROOT/etc/rancher/k3s/config.yaml"
+  absent "no command ran (--phases $ph)" "systemctl" "$log"
+done
+new_root; mkdir -p "$ROOT/etc/rancher/k3s"
+printf 'node-label:\n  - "sovereign-os/environment=hetzner-prod"\n' > "$ROOT/etc/rancher/k3s/config.yaml"
+boot --env hetzner-prod --platform dedicated --local --phases k3s --yes "${COMMON[@]}"
+rc_is "the twin: --phases k3s on a node labelled hetzner-prod goes on" 0
+check "and installs k3s" "installed /usr/local/bin/k3s" "$out"
+new_root; mkdir -p "$ROOT/usr/local/bin"; printf x > "$ROOT/usr/local/bin/k3s"; chmod +x "$ROOT/usr/local/bin/k3s"
+FAKE_API_DOWN=1 boot --env hetzner-prod --platform dedicated --local --phases addons --dry-run "${COMMON[@]}"
+rc_is "NEGATIVE TWIN: --phases addons on an unreadable k3s is refused even as a dry run" 1
+check "named" "MARKER_UNREADABLE" "$out"
+
 echo "== the RAID 1 check (dedicated)"
 new_root; sed -i.bak 's/\[UU\]/[U_]/' "$ROOT/proc/mdstat"
 boot --env hetzner-prod --platform dedicated --local --yes --phases preflight "${COMMON[@]}"
