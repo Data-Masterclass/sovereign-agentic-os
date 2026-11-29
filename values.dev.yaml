@@ -205,7 +205,7 @@ objectStorage:
   # Turning it on therefore needs room the owner decides on (no other limit is lowered for it here). Then: enabled: true and
   # trial.enabled: true, deploy, and run scripts/ops/seaweedfs-trial.sh (the three proofs + volume growth + vacuum).
   seaweedfs:
-    enabled: false
+    enabled: true
     persistence:
       enabled: true
       size: 20Gi             # spec §3.4 (MinIO has 10Gi here)
@@ -216,7 +216,7 @@ objectStorage:
       requests: { cpu: 25m, memory: 96Mi }
       limits: { cpu: 1, memory: 256Mi }   # the measured floor for parallel multipart (above)
     trial:
-      enabled: false
+      enabled: true
 
 # --- Reduced sizes ------------------------------------------------------------------------
 # Requests and limits sized to one demo tenant and the acceptance journeys. JVM heaps shrink
