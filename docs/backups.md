@@ -4,9 +4,10 @@ Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
 -->
 # Backups — what is protected, by what, and what is not
 
-Three tiers protect the self-hosted (Mode A) STACKIT deploy. Everything below
-assumes the OpenSearch PVC migration (`deploy/opensearch-pvc-migration.sh`) has
-run and Velero (`deploy/velero/install.sh`) is installed.
+Three tiers protect the self-hosted STACKIT deploy ("Mode A" in `deploy/stackit`: one SKE cluster, every
+backend bundled — this is production today). Everything below assumes Velero (`deploy/velero/install.sh`) is
+installed. The managed profile ("Mode B", `values.stackit-managed.yaml`) moves Postgres and object storage to
+STACKIT services and is not covered here.
 
 ## The three tiers
 
@@ -25,14 +26,17 @@ that night's Velero backup.
 
 | Data | Where it lives | Protected by | RPO | RTO (est.) |
 |---|---|---|---|---|
-| Langfuse / Polaris (Iceberg catalog) / LiteLLM / Dagster / Superset / OpenMetadata / MLflow / warehouse DBs | `pg` STS, PVC `data-pg-0` | pg_dump (consistent); Velero **skips** live PGDATA on purpose | ≤ 24 h (minutes if you run `pre-upgrade-backup.sh` first) | ~30 min (restore dumps into a fresh pg) |
-| Lakehouse: Iceberg incl. the 150k mart, uploads, MLflow artifacts, **pg dumps** | MinIO, PVC `minio-data` | Velero fs-backup | ≤ 24 h | hours (kopia restore of ~20 Gi) |
-| OpenSearch: `os-*` mirrors (approvals, audit, and every artifact store after the mirror-bootstrap deploy), `files`, `knowledge`, `haystack_knowledge` | STS `opensearch-master`, PVC `opensearch-master-opensearch-master-0` (post-migration) | Velero fs-backup | ≤ 24 h | ~1 h |
-| Forgejo repos | PVC `gitea-shared-storage` | Velero fs-backup | ≤ 24 h | ~1 h |
-| Harbor registry | PVC `harbor-registry-data` | Velero fs-backup (images also rebuildable by CI) | ≤ 24 h | ~1 h |
-| CI runner state, JupyterHub DB, poet poems | PVCs `ci-runner-data`, `hub-db-dir`, `poet-poems` | Velero fs-backup | ≤ 24 h | ~1 h |
-| ClickHouse (Langfuse analytics) | emptyDir | Velero fs-backup (opt-out covers emptyDirs) — **crash-consistent at best** | ≤ 24 h, best effort | hours |
+| Langfuse / LiteLLM / Dagster / Polaris (Iceberg catalog) / `agent_runs` (LangGraph checkpoints) databases, and `os_governance` where it is on | `pg` StatefulSet, PVC `data-pg-0` | pg_dump (consistent); Velero **skips** live PGDATA on purpose | ≤ 24 h (minutes if you run `pre-upgrade-backup.sh` first) | ~30 min (restore dumps into a fresh pg) |
+| Object storage: the Iceberg lakehouse, Files uploads, the personal lane, Langfuse blobs, **pg dumps** | MinIO, PVC `minio-data` | Velero fs-backup | ≤ 24 h | hours (kopia restore of ~20 Gi) |
+| OpenSearch: `os-*` mirrors (approvals, audit, and every artifact store after the mirror-bootstrap deploy), `files`, `knowledge` | StatefulSet `opensearch-master`, PVC `opensearch-master-opensearch-master-0` | Velero fs-backup; OpenSearch's own snapshots (`opensearch-snapshot` CronJob, PVC `opensearch-snapshots`, `opensearchSnapshots`) | ≤ 24 h | ~1 h |
+| Domain git repositories (agents, data products, apps) | PVC `os-repos` | Velero fs-backup; `git bundle` per repository when `backup.gitBundles` is on (off by default, below) | ≤ 24 h | ~1 h |
+| ClickHouse (Langfuse analytics) | PVC `clickhouse-data` when `clickhouse.persistence.enabled` (production), otherwise emptyDir | Velero fs-backup — **crash-consistent at best** | ≤ 24 h, best effort | hours |
+| VictoriaMetrics / VictoriaLogs (Monitoring) | PVCs `storage-victoria-metrics-0`, `storage-victoria-logs-0` | Velero fs-backup, best effort | ≤ 24 h | ~1 h |
 | Valkey (queue/cache) | emptyDir | fs-backup best-effort; contents are cache — treat as disposable | n/a | n/a |
+
+Production's namespace still holds PVCs of components the chart no longer deploys (`gitea-shared-storage`,
+`ci-runner-data`, `magistral-reasoning-models`, `mail-data`; listed read-only on 2026-11-29). Velero's
+namespace-wide schedule keeps backing them up until they are deleted; nothing in the OS reads them.
 
 ## Consistency notes (honest)
 
@@ -46,8 +50,10 @@ that night's Velero backup.
   is best-effort. For a guaranteed-clean cut, run `pre-upgrade-backup.sh`
   during a quiet window.
 - **Restore is only proven by drills** — see
-  [runbooks/restore-drill.md](runbooks/restore-drill.md). Run one after the
-  first Velero backup and after any storage change.
+  [runbooks/git-backup-drills.md](runbooks/git-backup-drills.md) (the weekly
+  git + Postgres + OpenSearch drill and the monthly Velero drill, both off by
+  default: `backup.drill`, `backup.veleroDrill`). Run one after the first
+  Velero backup and after any storage change.
 - **Git repositories (WP-56, off by default)**: Velero's kopia copy of the
   `os-repos` volume can catch a commit half-written. The consistent path is a
   `git bundle` per repository after every commit, to an object-locked bucket,
@@ -61,10 +67,16 @@ that night's Velero backup.
   store that has not (yet) mirrored to OpenSearch dies with the os-ui pod.
   After the mirror-bootstrap deploy every store mirrors on write, so the
   exposure is the write-to-mirror race only.
-- **Kubernetes objects outside `agentic-os`**: the Velero schedule covers the
-  `agentic-os` namespace. `agentic-os-sandbox` / `agentic-os-workbench`
-  (scratch lanes), `kserve`, cert-manager/ingress config are re-creatable from
-  git (`helm upgrade` + `deploy/`), not backed up.
+- **Kubernetes objects outside `agentic-os`**: the nightly schedule in git
+  (`deploy/velero/values.yaml`) covers `agentic-os` and `agentic-os-conn-secrets`
+  (connection credentials, ciphertext only; their key Secret is excluded from
+  backups). **The live production schedule does not match it yet:** read on
+  2026-11-29 it lists `includedNamespaces: ["agentic-os"]` only, so connection
+  credentials are in the pre-upgrade backups (`deploy/pre-upgrade-backup.sh` adds
+  `agentic-os-conn-secrets` and `agentic-apps` when they exist) but not in the
+  nightly one until the Velero release is upgraded with that file.
+  `agentic-os-scans`, `kserve` and cert-manager/ingress config are re-creatable
+  from git (`helm upgrade` + `deploy/`), not backed up.
 - **Terraform state** (`deploy/terraform/terraform.tfstate`): local to the
   operator machine — copy it somewhere safe or move to the S3 backend stub in
   `versions.tf`.

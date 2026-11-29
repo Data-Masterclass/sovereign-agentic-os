@@ -66,7 +66,12 @@ There are two node profiles, and **the owner chooses**. The default is `g2i.8`.
 | Profile | Node | EUR / month (node) | Values | Capacity gate |
 |---|---|---|---|---|
 | **`g2i8` (default)** | `g2i.8`, 8 vCPU / 32 GB | 294.60 | `values.dev.yaml` | CPU requests 49.3 %, memory limits 83.3 %: comfortable |
-| `m2i4` (cheaper) | `m2i.4`, 4 vCPU / 32 GB | 194.67 | `values.dev.yaml` + `values.dev.m2i4.yaml` (Trino 500m → 100m, Docling 250m → 50m CPU requests) | CPU requests 84.5 % of 85 %: passes, thin margin |
+| `m2i4` (cheaper) | `m2i.4`, 4 vCPU / 32 GB | 194.67 | `values.dev.yaml` + `values.dev.m2i4.yaml` (Trino 500m → 100m, Docling 250m → 50m CPU requests; ClickHouse limit 3Gi → 2816Mi; the read-only Dagster webserver off; the SeaweedFS trial on) | CPU requests 84.9 %, memory limits 84.4 % of 85 % (#423): passes, thin margin |
+
+**Live as of 2026-11-29: the dev cluster runs one `m2i.4` node** (checked read-only with
+`kubectl get nodes -L node.kubernetes.io/instance-type`). The SeaweedFS side-by-side trial is switched on in
+`values.dev.m2i4.yaml` only; see [`docs/components/seaweedfs.md`](../components/seaweedfs.md). MinIO stays dev's
+live object store.
 
 To use `m2i4`, apply with `-var node_machine_type=m2i.4` and deploy with `DEV_NODE=m2i4`.
 `deploy.sh` refuses when `DEV_NODE` and the node's real flavour differ (`DEV_NODE_MISMATCH`). Set
@@ -79,6 +84,10 @@ the gate at 99.5 % CPU requests.
 node scripts/check-capacity.mjs --profile default --budget charts/sovereign-agentic-os/capacity.dev.yaml --values values.dev.yaml
 node scripts/check-capacity.mjs --profile default --budget charts/sovereign-agentic-os/capacity.dev-m2i4.yaml --values values.dev.yaml --values values.dev.m2i4.yaml
 ```
+
+`deploy.sh` runs it with `--skip-schema-validation` on the full values it is about to apply, and
+`scripts/tests/dev-bootstrap.test.sh` adds dev's private overlay; with the two committed files alone the `helm template` step can fail (it did on
+2026-11-29), so use the same flags when you check by hand.
 
 The node's allocatable memory (26 GiB) is an estimate until the node exists. After the first
 apply, replace it with the value from `kubectl --context dmagosdev describe node`.
@@ -227,7 +236,9 @@ keys (owner decision 2026-11-23; docs/components/litellm.md "Models live in Lite
 `values.dev.yaml` or the private overlay defines a model: `scripts/deploy.sh` layers
 `deploy/gateway-no-config-models.yaml` (an empty config list) last. A new model goes to dev first, is tested
 there, is then created the same way on production, and `scripts/check-gateway-parity-live.mjs` confirms the
-two match (the production release stops when they do not).
+two match (the production release stops when they do not). Dev and production may intentionally use different
+models (owner decision 2026-11-29); then the owner releases with `--no-gateway-parity`
+([`releasing.md`](releasing.md)).
 
 - **Before the first deploy of this change**, move dev's 10 config models into the database:
   `DEV_KUBECONFIG=~/.kube/dmagosdev.yaml node scripts/gateway/migrate-config-models-to-db.mjs --env dev --apply`
