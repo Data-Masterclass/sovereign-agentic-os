@@ -254,7 +254,14 @@ Licenses in use and their bundled full text:
 | PostgreSQL | `licenses/PostgreSQL.txt` |
 | MPL-2.0 | `licenses/MPL-2.0.txt` |
 | GPL-3.0-or-later | `licenses/GPL-3.0.txt` |
-| AGPL-3.0 (dev-only, not bundled) | `licenses/AGPL-3.0.txt` |
+| AGPL-3.0 (MinIO; forbidden by policy, being replaced — see "Referenced but NOT bundled") | `licenses/AGPL-3.0.txt` |
+
+> **Stale rows (checked 2026-11-29).** Some rows below name components the chart no longer deploys: Cube, DuckDB,
+> the Superset Helm chart (the *vendored* Superset source in `os-ui/vendor/superset/` is current), Haystack,
+> OpenMetadata, Apache Spark, Supabase, Argo CD, Harbor, Ory, JupyterHub, MLflow and KServe (production has a separate
+> KServe Helm release, not from this chart) appear in no template, image or
+> top-level value of `charts/sovereign-agentic-os` (only in comments). The rows mirror `licenses/components.tsv`,
+> which drives the licence gate, so they are cleaned up together in a separate change rather than here.
 
 ### Agent core & gateway
 
@@ -403,7 +410,7 @@ Attributions carried by the fragments (the MPL-2.0 modules are the builder-image
 
 | Component | Version | License (SPDX) | Notes |
 |---|---|---|---|
-| MinIO | digest-pinned | AGPL-3.0 | **Local dev-only S3 stand-in.** AGPL — **never bundled/redistributed** in the product. SeaweedFS (Apache-2.0) is the bundled/air-gap object store. Full text kept for transparency at `licenses/AGPL-3.0.txt`. |
+| MinIO | digest-pinned | AGPL-3.0 | **Not allowed by `licenses/policy.json`, but still deployed:** the chart's default bundled object store, live on dev and production as of 2026-11-29 (image pulled by digest from a private mirror of Chainguard's build; the laptop profile pulls it from `cgr.dev`). This row's older wording ("local dev-only, never bundled") was wrong — `docs/compliance/image-licence-audit-2026-11-24.md`, finding 2. SeaweedFS (Apache-2.0) replaces it; it is on trial behind a flag (`docs/components/seaweedfs.md`). Full text: `licenses/AGPL-3.0.txt`. |
 | cloudnative-pg/postgresql operand image (candidate) | 18.6-minimal-trixie | PostgreSQL (PostgreSQL itself; the image as a whole is not) | **Not shipped.** NOT shipped: a Debian 13 userland (bash, coreutils, grep, sed, tar, gzip, dpkg, apt, gnupg GPL-2/3; glibc, libgcrypt and others LGPL; perl GPL/Artistic) around PostgreSQL. Owner decision pending; the chart refuses to render the app clusters until osUI.software.databases.imageName is set |
 
 > Our own images (`sovereign-os/*`: mock-model, sample-agent, poet-agent,

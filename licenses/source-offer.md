@@ -1,10 +1,12 @@
 # Written offer for corresponding source — copyleft components
 
-The Sovereign Agentic OS bundles one copyleft-licensed component as a **separate,
-unmodified program** (mere aggregation — it is not linked into or derived from
-Borek Data Ventures UG's own Apache-2.0 code). This file records the exact upstream
-source so the "corresponding source" is locatable, and constitutes a written offer
-to provide that source for the air-gapped image bundle.
+The Sovereign Agentic OS bundles a few copyleft-licensed components, each **unmodified** and each
+under a reviewed exception allowed by `licenses/policy.json` (`licenses/exceptions.json`,
+`licenses/exceptions.images.json`): git as a separate program (GPL-2.0-only), and weak-copyleft
+libraries inside the LiteLLM gateway, App Builder and SeaweedFS images (LGPL-3.0, MPL-2.0). None of
+them is linked into or derived from Borek Data Ventures UG's own Apache-2.0 code. This file records the
+exact upstream source of each so the "corresponding source" is locatable, and constitutes a written
+offer to provide that source for the air-gapped image bundle.
 
 We redistribute it **unmodified** (the distribution package in our pinned images).
 We make no changes to its source. Its corresponding source is the upstream

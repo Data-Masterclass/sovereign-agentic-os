@@ -84,9 +84,11 @@ licenses/ + THIRD-PARTY-LICENSES.md + NOTICE + sbom.cdx.json
   chosen).
 - Adding/upgrading a component also requires, same PR: row in `THIRD-PARTY-LICENSES.md` + license text
   in `licenses/` + regenerated `sbom.cdx.json`.
-- **License gate:** Apache-2.0 / MIT / BSD / PostgreSQL only. Verify the LICENSE file at adoption —
+- **License gate:** the allowlist, exceptions and forbidden list in `licenses/policy.json` (summarised in
+  `CONTRIBUTING.md`; enforced by `scripts/license-gate.mjs`). Verify the LICENSE file at adoption —
   no AGPL/BSL/custom-branding licenses in the bundle. *(Open item: `components/minio/` — MinIO is
-  AGPL; verify and replace with SeaweedFS/Garage for the self-contained mode or document the exception.)*
+  AGPL and still the live bundled store; its replacement by SeaweedFS is on trial behind a flag
+  (`docs/components/seaweedfs.md`, as of 2026-11-29).)*
 - Must-modify upstream? → `components/<name>/patches/*.patch`, applied at image build; prefer an
   upstream PR.
 

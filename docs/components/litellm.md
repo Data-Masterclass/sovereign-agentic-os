@@ -722,7 +722,7 @@ Each agent system has ONE key at the gateway, alias `os-<systemId>`, made by the
 **A system without a usable key does not run.** A never-built system created after the upgrade,
 or a key that cannot be decrypted, stops the run before anything executes, with a message that
 says to press Build (`SystemKeyUnavailableError`). It never falls back to the shared key. The
-Build & Run panel shows "Build needed" beforehand, and Admin → overview lists every system's key
+Build & Run panel shows "Build needed" beforehand, and Platform → Overview & Health lists every system's key
 state.
 
 **Upgrading from guessable keys: a migration, not a sweep.** Before this, a system's key was
@@ -752,7 +752,7 @@ deletes no derivable key at all. Proven against the real gateway image by
 `scripts/tests/agent-key-migration/run.sh` (workflow `agent-key-migration-live`).
 
 **Rotation** uses the same make-before-break steps (LiteLLM's own rotation endpoints are
-Enterprise): Admin → "Replace key", or
+Enterprise): Platform → "Replace key", or
 `POST /api/platform-admin/gateway/system-keys {"action":"rotate","systemId":"…"}`. The old key
 keeps working through the grace period. A call that still gets a 401 (after the grace, or with a
 grace of 0) re-reads the store and is repeated once with the new key — in the v1 caller
@@ -817,7 +817,7 @@ The OS itself requests only the three role names, so the required set is `sovere
 profile). Which catalog model a role means is `os/models.yml` (Platform → Models); nothing in the key changes when
 a role is remapped.
 
-**Models an admin registers at runtime need no Helm change.** Admin → Models & Providers
+**Models an admin registers at runtime need no Helm change.** Platform → Models & Providers
 (`/api/platform-admin/providers/*`, see "Adding a provider" above) sends `/model/new` with
 `model_info.access_groups: ["os-admin-registered"]` (`os-ui/tabs/admin/lib/llm-providers.ts`),
 and `litellmAgentKey.models` lists that **access group** — LiteLLM's documented model access
@@ -857,7 +857,7 @@ a second key under the alias, a key that is not the stored one); a gateway that 
 "could not check", never "in sync". A system nobody has built, and one whose key replacement is still
 completing, are not drift.
 
-A difference is **reported, not overwritten**: in Admin → Gateway (per system: what differs, since
+A difference is **reported, not overwritten**: in Platform → Overview & Health, the gateway panel (per system: what differs, since
 when, and **Re-apply from the OS**, admin only, audited as `gateway.key.reapply`, the key value does
 not change) and in Monitoring → Agents (the viewer's own systems only). An admin can switch
 auto-correct on per system (`osUI.agentSystemKey.reconcile.autoCorrectSystems: [<id>]`, `["*"]` for

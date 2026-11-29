@@ -49,7 +49,7 @@ lost — the old key still decrypts it — but nobody is told.
 Use this when the master key has **not** leaked. It changes nothing about the stored data; it
 only stops the master key from being the encryption key, so the master key can be rotated later.
 
-1. **Inventory.** Admin → LLM Gateway → Models: note every model marked as stored in the
+1. **Inventory.** Platform → Models & Providers: note every model marked as stored in the
    database (`db_model: true` in `GET /model/info`). If there are none, nothing can break.
 2. **Back up.** `deploy/pre-upgrade-backup.sh` (the pg dump covers the `litellm` database).
 3. **Add the key to the gateway's Secret** — on STACKIT in the secrets store that External
@@ -58,7 +58,7 @@ only stops the master key from being the encryption key, so the master key can b
    (`litellm.environmentSecrets`), so no chart change is needed.
 4. **Restart the gateway** (`kubectl -n agentic-os rollout restart deploy/agentic-os-litellm`).
 5. **Check**: every database-stored model from step 1 still answers
-   (`POST /v1/chat/completions` with its name), and Admin → LLM Gateway still opens.
+   (`POST /v1/chat/completions` with its name), and the gateway panel in Platform → Overview & Health still loads.
 
 From here on **the salt key must never change** (LiteLLM's own rule). Store it as its own secret
 with its own name; it is no longer "the master key".
@@ -73,8 +73,8 @@ Rollback: remove `LITELLM_SALT_KEY` from the Secret and restart. Nothing was re-
 3. Restart the gateway, then os-ui (`rollout restart deploy/agentic-os-litellm deploy/os-ui`).
 4. Run a deploy or delete the finished `litellm-agent-key-init` Job so it re-runs with the new
    master key.
-5. Check: the old master key answers 401; `GET /key/info` with the new one works; Admin → LLM
-   Gateway opens (the UI session is signed with the master key, so everyone is signed out once);
+5. Check: the old master key answers 401; `GET /key/info` with the new one works; the gateway panel in
+   Platform → Overview & Health loads (the UI session is signed with the master key, so everyone is signed out once);
    a run through the shared key and one through a system key succeed.
 
 ## Procedure C — a real re-key (the old master key leaked)

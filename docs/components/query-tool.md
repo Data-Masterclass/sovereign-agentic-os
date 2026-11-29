@@ -33,5 +33,6 @@ both shared marts and personal schemas (`iceberg.personal_<uid>.*`).
 **Q: Why Trino only?** Trino is the single governed engine for all marts and personal schemas
 (federation, Iceberg read/write/maintenance, OPA row/column). One engine, one SQL dialect, one
 governance boundary — no separate personal query engine (removed 2026-06-29).
-**Q: Local creds?** On kind, Trino uses static S3 creds (Polaris S3 credential vending needs AWS
-STS, absent in the MinIO stand-in). On STACKIT, vended credentials are enabled.
+**Q: Local creds?** With the bundled MinIO (laptop, dev and production today), Trino uses static S3 creds
+(Polaris S3 credential vending needs STS, which that setup does not provide). The managed STACKIT profile
+(`values.stackit-managed.yaml`) enables vended credentials.

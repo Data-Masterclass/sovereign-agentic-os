@@ -261,7 +261,7 @@ Before:
    - os-ui's own credential is accepted.
 
    By hand:
-   - Admin → LLM Gateway opens;
+   - Platform → Overview & Health shows the gateway panel;
    - a short agent run completes and its trace arrives in Langfuse;
    - `kubectl logs deploy/agentic-os-litellm | grep -iE 'decrypt|salt|Invalid model'` shows nothing new.
 4. **Owner, Langfuse UI:** project *Agent Core* → Settings → API keys. Delete the **old** pair (the
