@@ -158,7 +158,7 @@ to relational-jdbc**, and only once:
 - **The switch.** At render time the chart reads the LIVE Polaris Deployment with Helm `lookup` (before the upgrade is
   applied). If it runs `POLARIS_PERSISTENCE_TYPE=in-memory` and this release renders `relational-jdbc`, the hook
   registers (`trigger=switch` in its log). Anything else — a fresh install, a durable install, `helm template`, a deploy
-  tool without `lookup` such as Argo CD — is `trigger=none`. With such a tool, set
+  path without `lookup` (a GitOps renderer, `helm template | kubectl apply`) — is `trigger=none`. With such a tool, set
   `polaris.catalogRecovery.previousPersistenceType=in-memory` on the switch release only, then remove it.
 - **One-shot.** A marker object `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` is written
   `pending` before the first register and `done` after a run with no failure. A `done` marker ends the automatic

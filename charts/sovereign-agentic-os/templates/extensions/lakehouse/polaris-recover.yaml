@@ -16,7 +16,7 @@
   It REGISTERS only on the release that switches Polaris from in-memory to relational-jdbc, and only once:
     * RECOVER_TRIGGER=switch when the LIVE Polaris Deployment (Helm `lookup`, read before this upgrade is
       applied) runs POLARIS_PERSISTENCE_TYPE=in-memory and this release renders relational-jdbc. Anything
-      else — a fresh install, a durable install, `helm template`, a tool without lookup (Argo CD) — is
+      else — a fresh install, a durable install, `helm template`, a GitOps tool that renders without lookup — is
       `none`. `catalogRecovery.previousPersistenceType` states the previous type instead of looking it up.
     * a marker `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` makes it one-shot
       (pending before the first register, done after a clean run; a pending one resumes on the next upgrade).

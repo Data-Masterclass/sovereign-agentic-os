@@ -1955,7 +1955,7 @@ polaris:
     # operator decision: scripts/ops/polaris-recover-catalog.sh --written-before.
     writtenBefore: ""
     # The persistence type Polaris ran before this release. Empty (default) = read it from the live Polaris Deployment
-    # with Helm `lookup`. Set `in-memory` only for a deploy tool without lookup (Argo CD, `helm template | kubectl
+    # with Helm `lookup`. Set `in-memory` only for a deploy path without lookup (a GitOps renderer, `helm template | kubectl
     # apply`) on the release that switches an in-memory install to relational-jdbc; remove it again afterwards.
     previousPersistenceType: ""
   # PURGE (delete domain only) — OFF BY DEFAULT. Switch it ON only for an announced delete window
