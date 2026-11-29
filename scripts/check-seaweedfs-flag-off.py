@@ -136,6 +136,13 @@ try:
                  "NetworkPolicy/agentic-os/seaweedfs-allow-callers"):
         if need not in on:
             problems.append(f"positive twin: {need} is not rendered with the switch on")
+    # Helm's toString renders a large integer value as 3e+06; a numeric env var must stay an integer
+    # (the trial's PYICEBERG_ROWS failed on dev, 2026-11-29).
+    import re as _re
+    for k, (text, _d) in on.items():
+        if "seaweedfs" in k:
+            for m in _re.finditer(r'value:\s*"?([0-9.]+e\+[0-9]+)"?', text):
+                problems.append(f"positive twin: {k} renders a number in exponent notation ({m.group(1)}); pipe it through int64")
     for keep in ("Service/agentic-os/minio", "Deployment/agentic-os/minio"):
         if keep not in off or keep not in on or off[keep][0] != on[keep][0]:
             problems.append(f"positive twin: {keep} changes when the SeaweedFS switch is on (MinIO must stay the live store)")
