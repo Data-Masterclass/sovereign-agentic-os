@@ -182,7 +182,7 @@ spec:
             readOnlyRootFilesystem: true
           command: ["python3", "/trial/trial.py", {{ ternary "pyiceberg" "cleanup" (eq $job "seaweedfs-trial") | quote }}]
           env:
-            {{- toYaml (concat $env $secretEnv (list (dict "name" "PYICEBERG_ROWS" "value" ($tr.pyicebergRows | toString)))) | nindent 12 }}
+            {{- toYaml (concat $env $secretEnv (list (dict "name" "PYICEBERG_ROWS" "value" ($tr.pyicebergRows | int64 | toString)))) | nindent 12 }}
           volumeMounts:
             {{- toYaml $mounts | nindent 12 }}
           resources:
