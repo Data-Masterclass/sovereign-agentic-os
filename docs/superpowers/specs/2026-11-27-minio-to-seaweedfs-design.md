@@ -559,6 +559,10 @@ with vended credentials; cross-engine count equal; drop with purge; vacuum recla
 2 volumes per bucket (`copy_1 = 2`); the Velero hook command writes the metadata dump. SeaweedFS was never OOM-killed
 at 256Mi.
 
+> **Update (2026-11-29, #423):** the owner decided the room: ClickHouse's limit on the m2i.4 dev node goes from 3Gi
+> to 2816Mi (`values.dev.m2i4.yaml`), and that overlay switches `objectStorage.seaweedfs.enabled` and `.trial.enabled`
+> on. `values.dev.yaml` alone (g2i.8) stays off. The paragraph below is the state before that decision.
+
 **Not yet on dev: capacity.** The dev node (m2i.4) has 164 MiB of memory-limit headroom under the 85 % gate
 (`scripts/check-capacity.mjs`, `capacity.dev-m2i4.yaml`: today 84.4 %). SeaweedFS needs 256Mi (above): 85.3 %, which
 fails the gate; 160Mi passes (85.0 %) but a multipart write of the size Trino produces would very likely OOM-kill it
