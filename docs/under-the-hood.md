@@ -12,6 +12,10 @@ UI to find the object.
 > between them they change only `os-ui/worker/agent-runs.ts` and
 > `os-ui/core/kernel/config-secret-guard.test.ts`, so every citation here still resolves at `14ed35ce`.
 
+> **Line numbers have drifted since (checked 2026-11-29).** A `path:line` citation points at that 14 November
+> commit; the files have grown since (`charts/sovereign-agentic-os/values.yaml` is 3,140 lines now, not 1,478),
+> so search for the key or symbol rather than trusting the number. The rows corrected on 2026-11-29 say so.
+
 This page is for an engineer who already knows dbt, Dagster, Trino, LangGraph, Langfuse, LiteLLM,
 ECharts, OpenSearch and git, and who wants to know what the OS is actually doing on their behalf. It is
 organised module by module. Each module section answers the same four questions — what the user sees,
@@ -147,7 +151,7 @@ in-process governed dispatcher, so there is no hop at which a service account co
 | Ask the OS | LiteLLM + Langfuse | one trace per turn, governed read tools only, artefacts as MCP `structuredContent` |
 | Agents | LangGraph (TypeScript) + Langfuse + LiteLLM | `system.yaml` → `StateGraph`; PostgresSaver checkpoints; approvals are `interrupt()` |
 | Software | git + the OS's own SDK | app source tree as a git subtree `apps/<slug>/`; no image builder in the stack |
-| Knowledge / Files | OpenSearch + Docling + Presidio | document-level security filters per caller; PII detection on ingest |
+| Knowledge / Files | OpenSearch + Docling | document-level security filters per caller; text extraction for PDF and Office files. Presidio is **not** deployed (§9, "Not yet true") |
 | Lifecycle | git | a committed, readable, not-pushable `os/lifecycle/pins.yml` |
 | Versioning | git | one generic read-back over the domain repos for every object kind |
 | The engineer's door | `git-http-backend` + lighttpd | authenticated git HTTP; the OS writes no git protocol |
@@ -1808,7 +1812,7 @@ git tag --list 'app/invoices/v*'                # the release scheme — current
 >   describes a `nextjs-supabase` template, where the default scaffold is `sovereign-app`. `:10`, `:18-20`
 ---
 
-## 9. Knowledge and Files — OpenSearch, DLS, Presidio, Docling
+## 9. Knowledge and Files — OpenSearch, DLS, Docling (Presidio: not deployed)
 
 **What the user sees.** Upload a document, have it become searchable, and get answers that cite it —
 with other people's documents absent rather than redacted.
@@ -1893,7 +1897,7 @@ labels the result `mode: 'mock'`. `os-ui/tabs/files/lib/ingest/live.ts:30-45`, `
 | a knowledge unit | a document in the `knowledge` index. Indexing is a `_delete_by_query` for the scope followed by a `_bulk?refresh=true`, plus an in-process `upsertUnits`. `os-ui/tabs/knowledge/lib/index-pipeline.ts:121`, `:149`, `:181`, `:194` |
 | a knowledge identity | `RESOURCE_PREFIX = 'sovereign-os://knowledge/'` — knowledge is *not* a git-addressed object today. `os-ui/tabs/knowledge/lib/okf-model.ts:44` |
 | a file | metadata in `os-file-records`, bytes in MinIO under `s3://files/<owner>/` or `s3://files/<domain>/`, representations in the `files` index. `os-ui/tabs/files/lib/asset-schema.ts:145-147` |
-| embeddings | the `sovereign-embed` LiteLLM model, which on a kind install is the mock-model emitting deterministic 384-dimension vectors, with a deterministic local hash embedding as the fallback. `os-ui/core/kernel/config.ts:177-181` |
+| embeddings | the `sovereign-embedding` role (the old name `sovereign-embed` is now a deprecated alias, `os-ui/core/models/role-names.ts`), which on a kind install is the mock-model emitting deterministic 384-dimension vectors, with a deterministic local hash embedding as the fallback. `os-ui/core/kernel/config.ts:177-181` |
 | Postgres | **nothing.** Neither tab references Postgres at all. |
 | git | **nothing.** `knowledge/<slug>/` is declared in the layout table with an honest `backlog` writer; files are not a git object kind at all. `os-ui/core/infra/git-objects.ts:68-77`, `:168-177` |
 
@@ -2782,7 +2786,8 @@ makes a tool *visible* to the gate, not held by it: the posture per tool is deci
 
 ## Appendix C — Helm flags and their defaults
 
-All keys from `charts/sovereign-agentic-os/values.yaml` (1478 lines). "Default" is the chart's own value.
+All keys from `charts/sovereign-agentic-os/values.yaml` (1478 lines on 14 November; 3,140 on 2026-11-29, so the
+`:NNN` line numbers below are stale). "Default" is the chart's own value.
 Keys marked **NOT FOUND** were looked for and do not exist — which is itself a fact worth recording,
 because several capabilities people assume are chart-gated are not.
 
@@ -2797,7 +2802,7 @@ because several capabilities people assume are chart-gated are not.
 | git-http sidecar | `osUI.dataProjectGit.gitHttp.enabled` | **true** `:1404` | the port-9419 sidecar, Service `os-git-http` and the authenticating Ingress. Image `ghcr.io/aborek/sovereign-os/git-http` `:1406-1407` |
 | agent-run worker | `osUI.worker.enabled` | **false** `:1313` | the second `os-ui-worker` Deployment; flips `AGENTS_WORKER`. Runs are *inline* by default. |
 | builder harness | `softwareBuilder.mode` | **`"spec"`** `:1476` | env `SOFTWARE_BUILDER`; only exactly `"agentic"` enables the loop. `softwareBuilder.coderModel: ""` `:1477` |
-| app runner (`image` serve mode) | `softwareRunner.enabled` | **false** `:994` | `apps-runner.yaml`. `softwareRunner.runnerImage: ""` `:1003` — empty, so `appImageRef` fails closed |
+| app runner (`image` serve mode) | `softwareRunner.enabled` | **false** `:994` | `apps-runner.yaml`. (`softwareRunner.runnerImage` no longer exists in `values.yaml`, checked 2026-11-29.) |
 | dbt | `dbt.enabled` | true `:910` | the *demo* dbt build Job (a `post-install` hook), not the generated projects |
 | Dagster | `dagster.enabled` | true `:745` | subchart v1.13.11 — webserver + daemon |
 | the `sovereign` code location | `dagster.dagster-user-deployments.enabled` | true `:775` | the code-server Deployment and its `repo-sync` sidecar |
@@ -2806,20 +2811,20 @@ because several capabilities people assume are chart-gated are not.
 | Trino OPA plugin | `trino.opa.enabled` | true `:1193` | the first of the two chained access controls |
 | Trino file ACL | `trino.accessControl.enabled` | true `:1221` | the `rules.json` ConfigMap, chained *after* OPA |
 | Trino resource groups | `trino.resourceGroups.enabled` | true | selected by `X-Trino-Source` (`os-ui/<domain>/<surface>` → `global.domains.<domain>.<user>`), WP-13 |
-| Trino client auth | *`trinoAuthMethod` / `TRINO_AUTH_METHOD`* | **NOT FOUND** | no chart value exists, so `config.trinoAuthMethod` stays `'none'` — `os-ui/core/kernel/config.ts:513` |
+| Trino client auth | `trino.auth.enabled` (server side) | **false** | Trino's HTTPS password listener (dual-run with `insecureHttp: true`). os-ui's `TRINO_AUTH_METHOD` has no value of its own: the chart sets it to `ldap` only when `dagsterRunIdentity.enabled` is on (default false, `templates/base/os-ui/_os-ui-env.tpl`); otherwise `config.trinoAuthMethod` stays `'none'`. Corrected 2026-11-29 |
 | Langfuse | `langfuse.enabled` | true `:233` | subchart v1.5.36 — web + worker. Its four backends are `deploy: false` each `:290`, `:303`, `:313`, `:326`; telemetry off `:246` |
 | LiteLLM | `litellm.enabled` | true `:411` | litellm-helm v1.109.1 proxy Deployment |
 | the scoped agent key | `litellmAgentKey.enabled` | true `:385` | the Secret plus the key-init Job. Without it the run path refuses rather than using the master key. |
 | OpenSearch | `opensearch.enabled` | true `:552` | subchart v3.7.0. `securityConfig.enabled: false` `:566` ⇒ plain HTTP; `persistence.enabled: false` `:568` ⇒ ephemeral |
 | Presidio | *any `presidio.*` key* | **NOT FOUND** | zero occurrences in `values.yaml` and zero in `templates/**` |
-| Docling | `docling.enabled` | true `:733-734` | `extensions/docling/docling.yaml`, image `quay.io/docling-project/docling-serve-cpu` at `tag: "latest"` `:736-737`. But `osUI.doclingUrl: ""` `:1351`, and empty means the mock ingest path. |
+| Docling | `docling.enabled` | true `:733-734` | `extensions/docling/docling.yaml`, image `ghcr.io/data-masterclass/sovereign-os/docling` `1.38.2-1`, digest-pinned (our build on the `docling-serve-cpu` base; corrected 2026-11-29; it was `quay.io/…:latest` on 14 November). But `osUI.doclingUrl: ""` `:1351`, and empty means the mock ingest path. |
 | object storage (MinIO) | `objectStorage.enabled` | true `:60` | `base/object-storage/minio.yaml` (named `seaweedfs.yaml` until 2026-11-29) plus the bucket-init Job; the SeaweedFS trial is `objectStorage.seaweedfs` in `base/object-storage/seaweedfs.yaml`. **No `minio.*` key exists.** `persistence.enabled: false` `:90`; `mode: bundled` `:62` |
 | Polaris | `polaris.enabled` | true `:1043` | the Polaris Deployment and its bootstrap Job; `persistenceType: relational-jdbc` (default since the pilot fixes; was `in-memory`) |
 | ClickHouse | `clickhouse.enabled` | true `:205` | `base/clickhouse/clickhouse.yaml`; `persistence.enabled: false` `:220` |
 | OPA | `opa.enabled` | true `:639` | `base/opa/opa.yaml` plus the principal re-assert hook |
-| egress proxy | `egressProxy.enabled` | true `:958` | tinyproxy, with a 17-entry allowlist `:964-977` |
+| egress proxy | `egressProxy.enabled` | true `:958` | tinyproxy; `egressProxy.allowlist` has 13 entries (2026-11-29), joined with the model-provider hosts `llmProviders.platformHosts` |
 | web fetch | `webFetch.enabled` | true `:984` | `base/egress/web-fetch.yaml` |
-| mock model | `mockModel.enabled` | true `:339` | `base/mock-model/mock-model.yaml` — also what `sovereign-embed` resolves to on a kind install |
+| mock model | `mockModel.enabled` | true `:339` | `base/mock-model/mock-model.yaml` — the chart's `mock-embedding` model, which the `sovereign-embedding` role maps to by default (`osUI.modelRoles.seed`) |
 | query-tool | `queryTool.enabled` | true `:1084` | the service every governed Trino read goes through; image tag `"0.6.2"` `:1087` |
 | data-runner | `dataRunner.enabled` | true `:1113` | the PyIceberg Bronze writer |
 | metrics | *`metrics.enabled`* | **NOT FOUND** | only `metrics.alerts.cron.enabled` exists, default **false** `:1244` |
@@ -2886,7 +2891,12 @@ storage class:
 | `osUI.allowOfflineUserSeed` | false | **true** — `values.local.yaml:98` |
 | `osUI.enabledTabs` | `""` | all 13 tabs, listed explicitly — `values.local.yaml:102` |
 
-`values.stackit-managed.yaml` (Mode B) changes rather more, and some of it matters for everything above:
+`values.stackit-managed.yaml` changes rather more, and some of it matters for everything above. **"Mode B"** is the
+name `deploy/stackit` and that file's header use for the managed install: the stateful backends (object storage,
+Postgres, OpenSearch) are STACKIT managed services instead of bundled pods (`deploy/stackit --managed`). **"Mode A"**
+(`--self-hosted`, the default) bundles every backend in the cluster; production runs Mode A. (The same letters in
+`os-ui/core/policy/governance.ts` mean something else: Mode A there is a write-approval pause, Mode B an autonomous
+agent's tool decision.) Rows re-checked on 2026-11-29 say so; the line numbers are from 14 November.
 
 | Key | Chart default | Mode B |
 |---|---|---|
@@ -2900,10 +2910,10 @@ storage class:
 | `dagster…image.tag` | `"0.3.1"` | `"0.2.0@sha256:REPLACE-DAGSTER-DIGEST"` — an unresolved placeholder `:310`, `:314` |
 | `ingress.enabled` | false | **true**, 7 hosts `:355`, `:359-370` |
 | `queryTool.image.tag` | `"0.6.2"` | `"0.3.0@sha256:310342ad…"` — an *older* query-tool, losing the promote-as-view allowlist `:276` |
-| LiteLLM `model_list` | 4 aliases | 7 — adds `sovereign-vision`, `sovereign-premium`, `sovereign-reasoning-fast` `:89-128` |
-| LiteLLM `litellm_settings` | `success_callback` + Valkey cache (no failure callback since 2026-11-19) | **only** `success_callback` + `drop_params` — the response cache *and* the failure callback are dropped `:139-141` |
+| LiteLLM `model_list` | 3 (`stackit-gpt-oss-20b`, `stackit-qwen3-vl-235b`, `mock-embedding`; 2026-11-29) | 3 (`stackit-gpt-oss-20b`, `stackit-qwen3-vl-embedding-8b`, `stackit-qwen3-vl-235b`; 2026-11-29). The old `sovereign-*` names are role aliases now |
+| LiteLLM `litellm_settings` | `callbacks: [langfuse_otel]`, `turn_off_message_logging`, `drop_params`, Valkey cache (2026-11-29) | **only** `drop_params` (2026-11-29) — the response cache and the Langfuse callback are dropped |
 | LiteLLM `general_settings` | includes `store_model_in_db: true` | `master_key` only — `store_model_in_db` dropped `:143` |
-| `egressProxy.allowlist` | 17 entries | 29 — adds GitHub, Supabase, Atlassian, Slack, Gmail, Purview, AzureML, AWS, GCP and Snowflake hosts, but **drops `api.kajabi.com`** `:234-266` |
+| `egressProxy.allowlist` | 13 entries (2026-11-29) | 29 — adds GitHub, Supabase, Atlassian, Slack, Gmail, Purview, AzureML, AWS, GCP and Snowflake hosts, but **drops `api.kajabi.com`** `:234-266` |
 | `trino.catalog.iceberg.vendedCredentials` | false | true, with `oauth2SecretName: polaris-trino-oauth` `:385-386` |
 
 Neither overlay touches `softwareRunner.enabled`, `osUI.worker.enabled`,
