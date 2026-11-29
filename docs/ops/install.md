@@ -158,11 +158,21 @@ to relational-jdbc**, and only once:
 - **The switch.** At render time the chart reads the LIVE Polaris Deployment with Helm `lookup` (before the upgrade is
   applied). If it runs `POLARIS_PERSISTENCE_TYPE=in-memory` and this release renders `relational-jdbc`, the hook
   registers (`trigger=switch` in its log). Anything else — a fresh install, a durable install, `helm template`, a deploy
-  path without `lookup` (a GitOps renderer, `helm template | kubectl apply`) — is `trigger=none`. With such a tool, set
-  `polaris.catalogRecovery.previousPersistenceType=in-memory` on the switch release only, then remove it.
-- **One-shot.** A marker object `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` is written
-  `pending` before the first register and `done` after a run with no failure. A `done` marker ends the automatic
-  recovery for that catalog for good; a `pending` one (the switch release failed) lets the next upgrade finish it.
+  path without `lookup` (a GitOps renderer, `helm template | kubectl apply`) — is `trigger=none`. With such a path, set
+  `polaris.catalogRecovery.previousPersistenceType=in-memory` on the switch release only, then remove it. When the
+  lookup finds the live Deployment, its value decides; if it disagrees with `previousPersistenceType`, the render
+  fails and says so.
+- **One-shot, with a stored plan.** A marker object `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json`
+  is written `pending` before the first register — holding the plan: namespace, table, dir, metadata file and a state per
+  entry, rewritten after every register — and `done` after a run with no failure. A `done` marker ends the automatic
+  recovery for that catalog for good. A `pending` one (the switch release failed half-way) makes the next upgrade
+  **resume the stored plan, never re-plan**: it registers only entries not yet registered whose table is still absent
+  and whose dir still has the same newest metadata file. A table registered by the first run and dropped since stays
+  dropped (`dropped-since`); a changed dir is skipped (`changed-since-plan`); a dir that was not in the plan is ignored.
+- **A report never fails.** A run that only reports (no switch, an operator dry run) logs any read or scan error as
+  `WARN …`, ends `SUMMARY report-incomplete` and exits 0, so a broken table can never block an upgrade. A loadTable
+  error for a registered table is only a `WARN SHADOW-UNKNOWN …` line in every mode. Only an apply (switch, resume,
+  `--apply`) fails, on a failed write or a read error that leaves no safe plan.
 - **Everything else only reports.** Without the switch, or after `done`, the hook writes nothing. If tables are in the
   bucket but not in the catalog it lists them and logs a `NOTICE` pointing at the operator script. That includes a
   **lost metastore** (a fresh Postgres under a kept bucket): it is never recovered automatically, because "in the
@@ -185,9 +195,17 @@ Rules for each table dir (hook and script alike):
 
 Its log ends with `SUMMARY registered=… present=… shadowed=… skipped=… failed=…` (a report says `would-register=`),
 one line per dir above it. **A failed register on the switch release fails the hook and so blocks that upgrade** until
-the cause is fixed (the marker stays `pending`, the next upgrade resumes) or the hook is turned off with
-`polaris.catalogRecovery.enabled=false`; the Job stays for inspection
+the cause is fixed (the marker stays `pending`, the next upgrade resumes the stored plan) or the hook is turned off
+with `polaris.catalogRecovery.enabled=false`; the Job stays for inspection
 ([failed-install-hooks.md](../runbooks/failed-install-hooks.md)).
+
+- **A failure BEFORE the pending marker is written** (Polaris or the object store unreachable, a scan error, a refused
+  `writtenBefore`) leaves **no marker**. The next upgrade sees Polaris already on relational-jdbc, so it is not a switch
+  and only reports; the operator script is then the path (dry run, then `--apply`).
+- **Closing a stuck `pending` marker** (an entry that can never register — a broken metadata file, a name Polaris
+  refuses): fix or move the bad dir and let the next upgrade resume, or close it by hand:
+  `scripts/ops/polaris-recover-catalog.sh --context <ctx> --mark-done` previews (how many stored entries would be
+  abandoned), `… --mark-done --apply` writes `done`. Register any abandoned table afterwards with the script.
 
 Values: `polaris.catalogRecovery.enabled` (default `true`; `false` is the rollback — neither the Job nor its
 ConfigMap renders), `.dryRun` (`true`: report only, and no marker — the switch release then registers nothing and the
@@ -209,7 +227,7 @@ Then, as the dataset's owner, read one recovered table through Trino (Data tab, 
 
 **Run it by hand — every recovery after the switch release.** `scripts/ops/polaris-recover-catalog.sh` runs the same
 script from your checkout inside the data-runner pod, so it needs no Job and creates no object; it neither reads nor
-writes the hook's marker. It is a dry run unless you pass `--apply`, refuses a missing, unknown or duplicated
+writes the hook's marker (except `--mark-done`, above). It is a dry run unless you pass `--apply`, refuses a missing, unknown or duplicated
 `--context` and a flag without its value, and pins `--context` on every `kubectl` call. The Polaris root credential goes
 to the pod on stdin, never on a command line or the screen. Read the dry run first: a dir it would register may be a
 table someone dropped on purpose.

@@ -1956,7 +1956,8 @@ polaris:
     writtenBefore: ""
     # The persistence type Polaris ran before this release. Empty (default) = read it from the live Polaris Deployment
     # with Helm `lookup`. Set `in-memory` only for a deploy path without lookup (a GitOps renderer, `helm template | kubectl
-    # apply`) on the release that switches an in-memory install to relational-jdbc; remove it again afterwards.
+    # apply`) on the release that switches an in-memory install to relational-jdbc; remove it again afterwards. When the
+    # lookup finds the live Polaris Deployment its value decides, and a disagreeing value here fails the render.
     previousPersistenceType: ""
   # PURGE (delete domain only) — OFF BY DEFAULT. Switch it ON only for an announced delete window
   # (`--set polaris.purge.enabled=true`), run the delete, then switch it OFF again in the next

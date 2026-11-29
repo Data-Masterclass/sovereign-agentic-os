@@ -19,6 +19,8 @@
 #     writes the done marker; a recovered table dropped afterwards never comes back.
 #   - Part B, the operator path: drops without purge after the catalog existed, duplicate and metadata-less dirs, a stray
 #     dir beside a registered table, an explicit later cutoff (the operator's one-time decision).
+#   - Part C, R1: a pending marker with a stored plan (a switch release that failed half-way) resumes only that plan:
+#     a table registered then dropped since stays dropped, a dir outside the plan is not registered.
 #   - Prints the recovery's own output and `CATALOG RECOVERY IT OK`; exits 1 on the first failed assertion.
 import contextlib
 import datetime
@@ -260,9 +262,44 @@ def part_b():
     check("sales.kept still unchanged", iceberg(cat).load_table(("sales", "kept")).metadata_location == kept_loc)
 
 
+def part_c():
+    """R1: a pending marker (a switch release that failed half-way) resumes ONLY its stored plan."""
+    c1, c2 = f"recover_c1_{SUFFIX}", f"recover_c2_{SUFFIX}"
+    base = f"s3://{BUCKET}/recover-resume-{SUFFIX}"
+    print(f"C) resume of a stored plan: {c1} loses its registrations, {c2} starts empty over {base}", flush=True)
+    create_catalog(c1, base)
+    c = iceberg(c1)
+    c.create_namespace("sales")
+    loc1 = write(c, ("sales", "first"), 1)
+    loc2 = write(c, ("sales", "second"), 2)
+    write(c, ("sales", "newcomer"), 1)
+    for t in ("first", "second", "newcomer"):
+        drop_keep_files(c1, "sales", t)
+    drop_namespace(c1, "sales")
+    delete_catalog(c1)
+    create_catalog(c2, base)
+    created = root(c2).catalog_created_ms()
+    # The failed switch release planned `first` and `second`, registered `first`, and `first` was dropped since.
+    entries = [{"namespace": "sales", "table": "first", "dir": "first", "metadata": loc1.rsplit("/", 1)[1], "state": "registered"},
+               {"namespace": "sales", "table": "second", "dir": "second", "metadata": loc2.rsplit("/", 1)[1], "state": "failed"}]
+    S3.put_object(Bucket=BUCKET, Key=rc.marker_key(c2, created), ContentType="application/json",
+                  Body=json.dumps({"status": "pending", "catalog": c2, "catalogCreateTimestamp": created,
+                                   "entries": entries}).encode())
+    code, out = run(c2, base, "hook", "none")
+    check("exit 0", code == 0)
+    check("resumes the stored plan", "(resume of the stored plan)" in out, out)
+    check("registers only `second`", "SUMMARY registered=1 present=0 shadowed=0 skipped=1 failed=0" in out, out)
+    tables = catalog_state(c2)[1]
+    check("`first` (dropped since) stays dropped, `newcomer` (not in the plan) is not registered",
+          tables == {("sales", "second")}, tables)
+    check("`second` reads its 2 rows back", iceberg(c2).load_table(("sales", "second")).scan().to_arrow().num_rows == 2)
+    check("the marker is done", marker(c2) == "done")
+
+
 def main():
     part_a()
     part_b()
+    part_c()
     print("CATALOG RECOVERY IT OK", flush=True)
 
 
