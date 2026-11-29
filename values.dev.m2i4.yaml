@@ -20,10 +20,13 @@ docling:
 
 # ClickHouse (Langfuse traces): 1280Mi was OOM-killed 44x in 7h on the m2i.4 dev node (21 Nov
 # 2026, caught by the dev smoke test). The node has 32 GB; memory is not the scarce resource here.
+# 2.75Gi (was 3Gi, owner 2026-11-29): frees the memory-limit headroom SeaweedFS needs on this node
+# (256Mi, spec docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md §12). Measured use
+# on 29 Nov: about 1.4Gi, so the limit still has about twice that.
 clickhouse:
   resources:
     requests: { cpu: 100m, memory: 1Gi }
-    limits: { cpu: 1, memory: 3Gi }
+    limits: { cpu: 1, memory: 2816Mi }
 
 # The read-only Dagster webserver behind /tools/dagster (docs/ops/tool-consoles.md) does NOT fit
 # this node: with it, CPU requests reach 85.5 % and memory limits 86.5 % (capacity.dev-m2i4.yaml,
