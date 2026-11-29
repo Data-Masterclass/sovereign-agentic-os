@@ -1937,17 +1937,27 @@ polaris:
   # catalog while their Iceberg tables are still in the bucket. The post-install/post-upgrade hook
   # `polaris-catalog-recover` (after polaris-catalog-init, before dbt-build and marts-init) registers each table dir
   # under catalog.baseLocation that is missing from the catalog at its newest metadata file, through Polaris'
-  # registerTable. It never drops, overwrites or re-points a registered table; dirs without metadata, duplicate names
-  # and inconsistent metadata are skipped and reported. Only tables last written BEFORE the cutoff are registered:
-  # by default the catalog's createTimestamp, because a table written after it and now absent was dropped from this
-  # catalog (a drop without purge keeps the files) and must stay dropped. Rollback: `enabled: false`.
+  # registerTable — ONLY on the release that switches Polaris from in-memory to relational-jdbc (the live Polaris
+  # Deployment, read with Helm `lookup`, runs in-memory) and only ONCE per catalog (a marker object in the bucket,
+  # `_polaris-catalog-recovery/<catalog>-<createTimestamp>.json`). Every other run — fresh or durable installs, a lost
+  # metastore under a fresh Postgres — only REPORTS what it would register and points at
+  # scripts/ops/polaris-recover-catalog.sh, so a table dropped after the recovery never comes back. It never drops,
+  # overwrites or re-points a registered table; dirs without metadata, duplicate names and inconsistent metadata are
+  # skipped and reported. Only tables last written before the catalog's createTimestamp are registered. A failed run on
+  # the switch release fails that upgrade until it is fixed or `enabled: false` (the rollback).
   catalogRecovery:
     enabled: true
-    # true: only GET/LIST — logs what it would register and writes nothing.
+    # true: only GET/LIST — logs what it would register and writes nothing (no marker either: the switch release then
+    # registers nothing, and the recovery goes through the operator script).
     dryRun: false
-    # RFC 3339 (e.g. "2026-11-28T00:00:00Z"); empty = the catalog's createTimestamp. Set it only when you know when
-    # your install switched to relational-jdbc and the default is wrong for you.
+    # RFC 3339 without fractions (e.g. "2026-11-28T00:00:00Z"); empty = the catalog's createTimestamp. The hook refuses
+    # a value in the future (render) or later than the catalog's createTimestamp (run). A later cutoff is a one-time
+    # operator decision: scripts/ops/polaris-recover-catalog.sh --written-before.
     writtenBefore: ""
+    # The persistence type Polaris ran before this release. Empty (default) = read it from the live Polaris Deployment
+    # with Helm `lookup`. Set `in-memory` only for a deploy tool without lookup (Argo CD, `helm template | kubectl
+    # apply`) on the release that switches an in-memory install to relational-jdbc; remove it again afterwards.
+    previousPersistenceType: ""
   # PURGE (delete domain only) — OFF BY DEFAULT. Switch it ON only for an announced delete window
   # (`--set polaris.purge.enabled=true`), run the delete, then switch it OFF again in the next
   # release. This is the DELETE WINDOW: while it is off, deleting a domain that holds ANY artifact

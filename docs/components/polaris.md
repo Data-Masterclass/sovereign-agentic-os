@@ -31,9 +31,11 @@ mid-install that way). Production has run `relational-jdbc` all along.
 **Q: Upgraded from in-memory and tables are gone (`SCHEMA_NOT_FOUND`)?** The switch to `relational-jdbc` starts
 with an empty catalog while the tables stay in the bucket. The hook `polaris-catalog-recover` re-registers them
 (Polaris `registerTable`, newest metadata file, only tables written before the catalog's `createTimestamp`, never
-touching a registered table); `scripts/ops/polaris-recover-catalog.sh` is its dry-run-first operator twin. Learned
-the hard way (incident 2026-11-29): a Trino drop without purge leaves the table's files, so "in the bucket but not in
-the catalog" does not by itself mean "lost" — the cutoff is what keeps dropped tables dropped. Details:
+touching a registered table) — only on the release that switches from in-memory (Helm `lookup` of the live Polaris)
+and only once (a marker in the bucket). Every later recovery goes through `scripts/ops/polaris-recover-catalog.sh`.
+Learned the hard way (incident 2026-11-29, independent review): a drop without purge leaves the table's files, so "in
+the bucket but not in the catalog" does not by itself mean "lost" — a recovery that runs on every upgrade would
+resurrect dropped tables and deleted domains. Details:
 [`docs/ops/install.md`](../ops/install.md#upgrading-an-install-that-ran-polaris-in-memory).
 **Q: Memory?** The image's launcher (`run-java.sh`) sizes the heap as a percentage of the container limit,
 80 % by default. Polaris' non-heap is about 300Mi RSS (production, 2026-11-27: RSS 497Mi with 85Mi heap

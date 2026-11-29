@@ -10,7 +10,9 @@
 #   - Runs the SAME script the hook runs (charts/sovereign-agentic-os/files/polaris/recover_catalog.py, from this
 #     checkout) inside the running data-runner pod (`kubectl exec`), which already has boto3, the object-storage keys
 #     and the network path to Polaris and the object store. No Job, Pod, ConfigMap or Secret is created.
-#   - DRY RUN BY DEFAULT: only GET/LIST calls (and the OAuth token request). `--apply` registers.
+#   - DRY RUN BY DEFAULT: only GET/LIST calls (and the OAuth token request). `--apply` registers. The hook's one-shot
+#     marker is neither read nor written here: this is the path for every recovery after the switch release, and
+#     `--written-before` may be any time — a one-time decision, never a value to leave in the chart.
 #   - The Polaris root credential is read from the `polaris.secretName` Secret (key POLARIS_BOOTSTRAP_CREDENTIALS) and
 #     handed to the remote process on STDIN — never on a command line, never printed, never written to disk.
 #   - Context discipline: `--context NAME` is required; the script refuses when it is missing, not in the kubeconfig,
@@ -24,18 +26,24 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/../../charts/sovereign-agentic-os/files/polaris/recover_catalog.py"
 CTX="" APPLY=false BEFORE="" NS=agentic-os CATALOG=lakehouse BASE=s3://lakehouse/wh SECRET=polaris-credentials
 usage() { sed -n '/^#   Usage:/,/^#   Exit:/p' "$0" | sed 's/^# \{0,3\}//'; }
+# A flag that takes a value refuses (exit 2, with the usage) when the value is missing or is another flag.
+val() { if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#--}" != "$2" ]; then echo "REFUSED: $1 needs a value" >&2; usage >&2; exit 2; fi; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context) CTX=${2:-}; shift 2 ;;
-    --apply) APPLY=true; shift ;;
-    --written-before) BEFORE=${2:-}; shift 2 ;;
-    --namespace) NS=${2:-}; shift 2 ;;
-    --catalog) CATALOG=${2:-}; shift 2 ;;
-    --base-location) BASE=${2:-}; shift 2 ;;
-    --polaris-secret) SECRET=${2:-}; shift 2 ;;
+    --apply) APPLY=true; shift; continue ;;
     -h|--help) usage; exit 0 ;;
+    --context|--written-before|--namespace|--catalog|--base-location|--polaris-secret) val "$@" ;;
     *) echo "REFUSED: unknown argument $1" >&2; usage >&2; exit 2 ;;
   esac
+  case "$1" in
+    --context) CTX=$2 ;;
+    --written-before) BEFORE=$2 ;;
+    --namespace) NS=$2 ;;
+    --catalog) CATALOG=$2 ;;
+    --base-location) BASE=$2 ;;
+    --polaris-secret) SECRET=$2 ;;
+  esac
+  shift 2
 done
 [ -n "$CTX" ] || { echo "REFUSED: --context is required (the current context is never used)." >&2; exit 2; }
 n=$(kubectl config get-contexts -o name 2>/dev/null | grep -cxF -- "$CTX" || true)
@@ -58,7 +66,7 @@ src=sys.stdin.read()
 exec(compile(src,"recover_catalog.py","exec"),{"__name__":"__main__"})'
 set +e
 { printf '%s\n' "$creds"; cat "$SCRIPT"; } | k exec -i deploy/data-runner -c data-runner -- env \
-  CATALOG="$CATALOG" BASE_LOCATION="$BASE" S3_ENDPOINT="$endpoint" POLARIS_CATALOG_API=http://polaris:8181 \
+  RECOVER_CONTEXT=operator CATALOG="$CATALOG" BASE_LOCATION="$BASE" S3_ENDPOINT="$endpoint" POLARIS_CATALOG_API=http://polaris:8181 \
   RECOVER_DRY_RUN="$([ "$APPLY" = true ] && echo false || echo true)" RECOVER_WRITTEN_BEFORE="$BEFORE" \
   python3 -c "$remote"
 rc=$?

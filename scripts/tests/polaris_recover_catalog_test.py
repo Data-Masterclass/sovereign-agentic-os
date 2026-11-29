@@ -9,9 +9,17 @@
 # ARCHITECTURE:
 #   - stdlib unittest; the module is imported by path (boto3 is imported only inside main(), so it is not needed).
 #   - A fake Polaris records every call; the assertions are on those calls, not on printed text alone.
+#   - main() runs end to end against an in-memory fake S3 (boto3 replaced in sys.modules) and a fake Polaris, to prove
+#     the hook's trigger and one-shot marker (review F1) and the hook's cutoff bound (F2).
 #   - Run: python3 -m unittest scripts/tests/polaris_recover_catalog_test.py
+import contextlib
+import datetime
 import importlib.util
+import io
+import json
 import os
+import sys
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -99,7 +107,7 @@ class Plan(unittest.TestCase):
         decisions, counts, _ = run(dirs, p)
         self.assertEqual(p.calls, [])
         self.assertEqual({d["action"] for d in decisions}, {"present"})
-        self.assertEqual(counts, {"registered": 0, "present": 2, "skipped": 0, "failed": 0})
+        self.assertEqual(counts, {"registered": 0, "present": 2, "shadowed": 0, "skipped": 0, "failed": 0})
 
     def test_no_metadata_is_skipped(self):
         dirs = {("sales", "half_written"): []}
@@ -117,7 +125,7 @@ class Plan(unittest.TestCase):
         decisions, counts, _ = run(dirs, p)
         self.assertEqual(p.calls, [])
         self.assertEqual(counts["skipped"], 2)
-        self.assertTrue(all(d["reason"].startswith("ambiguous: 2 dirs map to sales.raw_orders") for d in decisions))
+        self.assertTrue(all(d["reason"].startswith("ambiguous: 2 dirs with metadata map to sales.raw_orders") for d in decisions))
 
     def test_suffixed_and_plain_dir_with_the_same_name_are_ambiguous(self):
         dirs = {("sales", f"raw_orders-{U}"): [("00000-a.metadata.json", 10)],
@@ -164,7 +172,7 @@ class Execute(unittest.TestCase):
         p = FakePolaris(registered={("sales", "kept")}, namespaces={"sales", "personal_u1"})
         _, counts, lines = run(self.DIRS, p, dry_run=True)
         self.assertEqual(p.calls, [])
-        self.assertEqual(counts, {"registered": 2, "present": 1, "skipped": 0, "failed": 0})
+        self.assertEqual(counts, {"registered": 2, "present": 1, "shadowed": 0, "skipped": 0, "failed": 0})
         self.assertIn("NAMESPACE would create platform", lines)
 
     def test_idempotent(self):
@@ -173,7 +181,7 @@ class Execute(unittest.TestCase):
         self.assertEqual(first["registered"], 2)
         n = len(p.calls)
         _, second, _ = run(self.DIRS, p)
-        self.assertEqual(second, {"registered": 0, "present": 3, "skipped": 0, "failed": 0})
+        self.assertEqual(second, {"registered": 0, "present": 3, "shadowed": 0, "skipped": 0, "failed": 0})
         self.assertEqual(len(p.calls), n)
 
     def test_a_race_409_counts_as_present_not_failed(self):
@@ -203,6 +211,247 @@ class Credentials(unittest.TestCase):
         with self.assertRaises(RuntimeError) as e:
             rc.credentials({"BOOTSTRAP_CREDS": "root:s3cr3t"})
         self.assertNotIn("s3cr3t", str(e.exception))
+
+
+class Review(unittest.TestCase):
+    def test_f3_a_tie_on_the_highest_version_is_skipped_never_picked_by_mtime(self):
+        dirs = {("sales", "t"): [("00001-a.metadata.json", 10), ("00002-b.metadata.json", 20), ("00002-c.metadata.json", 30)]}
+        p = FakePolaris(namespaces={"sales"})
+        decisions, _, _ = run(dirs, p)
+        self.assertEqual(p.calls, [])
+        self.assertTrue(decisions[0]["reason"].startswith("inconsistent-metadata: more than one metadata file has the highest version 2"))
+
+    def test_f4_a_sibling_without_metadata_does_not_make_a_name_ambiguous(self):
+        dirs = {("sales", f"raw_orders-{U}"): [("00000-a.metadata.json", 10)], ("sales", "raw_orders"): []}
+        p = FakePolaris(namespaces={"sales"})
+        decisions, counts, _ = run(dirs, p)
+        self.assertEqual([c[:3] for c in p.calls], [("register", "sales", "raw_orders")])
+        self.assertEqual((counts["registered"], counts["skipped"]), (1, 1))
+        self.assertTrue(next(d for d in decisions if d["dir"] == "raw_orders")["reason"].startswith("no-metadata"))
+
+    def test_f5_two_generations_in_one_dir_have_their_own_reason(self):
+        dirs = {("sales", "t"): [("00000-a.metadata.json", 10), ("00001-a.metadata.json", 20), ("00000-b.metadata.json", 30)]}
+        p = FakePolaris(namespaces={"sales"})
+        decisions, _, _ = run(dirs, p)
+        self.assertEqual(p.calls, [])
+        self.assertTrue(decisions[0]["reason"].startswith("two-generations"))
+
+    def test_f7_a_pre_cutoff_dir_the_registered_table_does_not_use_is_shadowed(self):
+        dirs = {("sales", "orders"): [("00000-a.metadata.json", 10)],
+                ("sales", f"orders-{U}"): [("00003-b.metadata.json", 20)],
+                ("sales", f"orders-{'f' * 32}"): [("00000-c.metadata.json", CUT + 5)]}
+        p = FakePolaris(registered={("sales", "orders")}, namespaces={"sales"})
+        decisions = rc.plan(dirs, {("sales", "orders")}, CUT, {("sales", "orders"): "orders"})
+        by_dir = {d["dir"]: d["action"] for d in decisions}
+        self.assertEqual(by_dir, {"orders": "present", f"orders-{U}": "shadowed", f"orders-{'f' * 32}": "present"})
+        counts = rc.execute(decisions, p, BASE, {"sales"}, False, say=lambda _l: None)
+        self.assertEqual((p.calls, counts["shadowed"], counts["present"]), ([], 1, 2))
+
+    def test_dir_of(self):
+        self.assertEqual(rc.dir_of(f"{BASE}/sales/t-{U}/metadata/00001-x.metadata.json", BASE), ("sales", f"t-{U}"))
+        self.assertIsNone(rc.dir_of("s3://other/x/metadata/a.metadata.json", BASE))
+
+
+class Decide(unittest.TestCase):
+    def test_hook_registers_only_on_the_switch_or_a_pending_marker(self):
+        self.assertEqual(rc.decide("hook", "switch", None, False), "apply")
+        self.assertEqual(rc.decide("hook", "none", "pending", False), "apply")   # a failed switch release, retried
+        self.assertEqual(rc.decide("hook", "none", None, False), "report")       # fresh / durable / lost metastore
+        self.assertEqual(rc.decide("hook", "switch", "done", False), "done")     # one-shot
+        self.assertEqual(rc.decide("hook", "none", "done", False), "done")
+        self.assertEqual(rc.decide("hook", "switch", None, True), "report")      # dryRun value
+
+    def test_operator_follows_its_flag_and_ignores_the_marker(self):
+        self.assertEqual(rc.decide("operator", "none", "done", False), "apply")
+        self.assertEqual(rc.decide("operator", "none", None, True), "report")
+
+    def test_an_unknown_context_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            rc.decide("", "switch", None, False)
+
+    def test_f2_the_hook_cutoff_may_not_pass_the_catalog_creation_or_now(self):
+        rc.check_cutoff("hook", 100, 100, 200)
+        with self.assertRaises(RuntimeError):
+            rc.check_cutoff("hook", 101, 100, 200)
+        with self.assertRaises(RuntimeError):
+            rc.check_cutoff("hook", 150, 300, 120)
+        rc.check_cutoff("operator", 10 ** 15, 100, 200)  # operator: one-time decision, allowed
+
+
+# ---- main() end to end, with fakes for boto3 and Polaris ---------------------------------------------------------
+
+class FakeS3:
+    def __init__(self, objects):
+        self.objects = dict(objects)  # key -> (bytes, mtime ms)
+        self.puts = []
+
+    def get_paginator(self, _name):
+        outer = self
+
+        class P:
+            def paginate(self, Bucket, Prefix, Delimiter=None):
+                keys = sorted(k for k in outer.objects if k.startswith(Prefix))
+                if Delimiter:
+                    cps = sorted({Prefix + k[len(Prefix):].split("/")[0] + "/" for k in keys if "/" in k[len(Prefix):]})
+                    yield {"CommonPrefixes": [{"Prefix": c} for c in cps]}
+                else:
+                    yield {"Contents": [{"Key": k, "LastModified": datetime.datetime.fromtimestamp(
+                        outer.objects[k][1] / 1000, datetime.timezone.utc)} for k in keys]}
+        return P()
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            e = Exception("NoSuchKey")
+            e.response = {"Error": {"Code": "NoSuchKey"}}
+            raise e
+        return {"Body": io.BytesIO(self.objects[Key][0])}
+
+    def put_object(self, Bucket, Key, Body, ContentType=None):
+        self.puts.append((Key, json.loads(Body)["status"]))
+        self.objects[Key] = (Body, 0)
+
+
+STATE = {}
+
+
+class MainPolaris:
+    """Stands in for rc.Polaris inside main(); the catalog state lives in STATE."""
+    def __init__(self, *a, **k):
+        self.calls = []
+        STATE["polaris"] = self
+
+    def catalog_created_ms(self):
+        return CUT
+
+    def namespaces(self):
+        return set(STATE["namespaces"])
+
+    def tables(self, ns):
+        return {t for t in STATE["registered"] if t[0] == ns}
+
+    def metadata_location(self, ns, name):
+        return f"{BASE}/{ns}/{name}/metadata/00000-a.metadata.json"
+
+    def register(self, ns, name, location):
+        STATE["registered"].add((ns, name))
+        self.calls.append(("register", ns, name, location))
+        return 200, ""
+
+    def create_namespace(self, ns):
+        STATE["namespaces"].add(ns)
+        self.calls.append(("create_namespace", ns))
+        return True, 200, ""
+
+
+class Main(unittest.TestCase):
+    def setUp(self):
+        self.s3 = FakeS3({
+            f"wh/personal_u1/sales-{U}/metadata/00000-a.metadata.json": (b"{}", 10),
+            f"wh/personal_u1/sales-{U}/metadata/00001-b.metadata.json": (b"{}", 20),
+            "wh/platform/kpis/metadata/00000-a.metadata.json": (b"{}", 30),
+        })
+        boto3 = types.ModuleType("boto3")
+        boto3.client = lambda *a, **k: self.s3
+        botocore = types.ModuleType("botocore")
+        cfg = types.ModuleType("botocore.config")
+        cfg.Config = lambda **k: None
+        self._saved = {m: sys.modules.get(m) for m in ("boto3", "botocore", "botocore.config")}
+        sys.modules.update({"boto3": boto3, "botocore": botocore, "botocore.config": cfg})
+        self._polaris = rc.Polaris
+        rc.Polaris = MainPolaris
+        STATE.clear()
+        STATE.update(registered=set(), namespaces=set())
+
+    def tearDown(self):
+        rc.Polaris = self._polaris
+        for m, v in self._saved.items():
+            if v is None:
+                sys.modules.pop(m, None)
+            else:
+                sys.modules[m] = v
+
+    def main(self, **env):
+        base = {"RECOVER_CONTEXT": "hook", "RECOVER_TRIGGER": "none", "BASE_LOCATION": BASE, "CATALOG": "lakehouse",
+                "BOOTSTRAP_CREDS": "default-realm,root,s3cr3t", "S3_ENDPOINT": "http://minio:9000"}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = rc.main({**base, **env})
+        out = buf.getvalue()
+        self.assertNotIn("s3cr3t", out)
+        return code, out
+
+    def registers(self):
+        return [c for c in STATE["polaris"].calls if c[0] == "register"]
+
+    def test_f1_without_the_switch_the_hook_only_reports(self):
+        # A fresh or durable install, or a lost metastore under a fresh Postgres: report and point at the script.
+        code, out = self.main()
+        self.assertEqual(code, 0)
+        self.assertEqual((self.registers(), self.s3.puts), ([], []))
+        self.assertIn("SUMMARY would-register=2", out)
+        self.assertIn("NOTICE:", out)
+        self.assertIn("scripts/ops/polaris-recover-catalog.sh", out)
+
+    def test_f1_the_switch_registers_once_then_the_marker_ends_it(self):
+        code, _ = self.main(RECOVER_TRIGGER="switch")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.registers()), 2)
+        self.assertEqual([st for _, st in self.s3.puts], ["pending", "done"])
+        self.assertEqual(self.s3.puts[0][0], f"_polaris-catalog-recovery/lakehouse-{CUT}.json")
+        # A recovered table is dropped later (without purge, its files stay): no later run may bring it back.
+        STATE["registered"].discard(("platform", "kpis"))
+        for trigger in ("switch", "none"):
+            code, out = self.main(RECOVER_TRIGGER=trigger)
+            self.assertEqual(code, 0)
+            self.assertIn("SUMMARY done", out)
+            self.assertEqual(self.registers(), [])
+        self.assertNotIn(("platform", "kpis"), STATE["registered"])
+
+    def test_f1_a_pending_marker_resumes_after_a_failed_switch_release(self):
+        self.s3.objects[rc.marker_key("lakehouse", CUT)] = (json.dumps({"status": "pending"}).encode(), 0)
+        code, _ = self.main(RECOVER_TRIGGER="none")
+        self.assertEqual((code, len(self.registers()), self.s3.puts[-1][1]), (0, 2, "done"))
+
+    def test_f1_a_failed_register_leaves_the_marker_pending(self):
+        def refuse(ns, name, location):
+            STATE["polaris"].calls.append(("register", ns, name, location))
+            return 403, "forbidden"
+        orig = MainPolaris.register
+        MainPolaris.register = lambda self, ns, name, location: refuse(ns, name, location)
+        try:
+            code, out = self.main(RECOVER_TRIGGER="switch")
+        finally:
+            MainPolaris.register = orig
+        self.assertEqual(code, 1)
+        self.assertEqual([st for _, st in self.s3.puts], ["pending"])
+
+    def test_f1_a_dry_run_on_the_switch_writes_no_marker(self):
+        code, _ = self.main(RECOVER_TRIGGER="switch", RECOVER_DRY_RUN="true")
+        self.assertEqual((code, self.registers(), self.s3.puts), (0, [], []))
+
+    def test_f2_the_hook_refuses_a_cutoff_after_the_catalog_was_created(self):
+        with self.assertRaises(RuntimeError):
+            self.main(RECOVER_TRIGGER="switch", RECOVER_WRITTEN_BEFORE="2030-01-01T00:00:00Z")
+        self.assertEqual(self.s3.puts, [])
+
+    def test_operator_may_use_a_later_cutoff_and_never_touches_the_marker(self):
+        self.s3.objects[rc.marker_key("lakehouse", CUT)] = (json.dumps({"status": "done"}).encode(), 0)
+        self.s3.objects["wh/sales/late/metadata/00000-a.metadata.json"] = (b"{}", CUT + 10)
+        code, _ = self.main(RECOVER_CONTEXT="operator", RECOVER_DRY_RUN="false",
+                            RECOVER_WRITTEN_BEFORE="2030-01-01T00:00:00Z")
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(c[2] for c in self.registers()), ["kpis", "late", "sales"])
+        self.assertEqual(self.s3.puts, [])
+
+    def test_operator_defaults_to_a_dry_run(self):
+        code, out = self.main(RECOVER_CONTEXT="operator")
+        self.assertEqual((code, self.registers()), (0, []))
+        self.assertIn("DRY RUN", out)
+
+    def test_the_marker_prefix_is_never_scanned_as_a_namespace(self):
+        self.s3.objects["wh/_polaris-catalog-recovery/x/metadata/00000-a.metadata.json"] = (b"{}", 10)
+        _, out = self.main()
+        self.assertNotIn("_polaris-catalog-recovery.x", out)
 
 
 if __name__ == "__main__":
