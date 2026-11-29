@@ -103,7 +103,9 @@ jobs:
           $K expose pod web --type=NodePort --port=8080
           np=$($K get svc web -o jsonpath='{.spec.ports[0].nodePort}')
           ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-          curl -fsS -m 10 "http://127.0.0.1:$np/hostname" >/dev/null
+          # kube-proxy programs the new Service within seconds; wait for it on loopback before judging the public address.
+          ok=''; for i in $(seq 1 30); do curl -fsS -m 3 "http://127.0.0.1:$np/hostname" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+          [ -n "$ok" ] || { echo "NodePort $np does not answer on 127.0.0.1"; sudo sysctl net.ipv4.conf.all.route_localnet; exit 1; }
           if curl -fsS -m 5 "http://$ip:$np/hostname" >/dev/null 2>&1; then echo "NodePort $np answers on $ip"; exit 1; fi
           echo "NodePort $np: loopback only"
           echo "K3S_SMOKE_CLUSTER_OK"
