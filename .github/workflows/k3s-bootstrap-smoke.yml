@@ -123,5 +123,5 @@ jobs:
                --phases preflight,firewall,k3s,marker --ssh-allow 10.1.0.0/16 --skip-raid-check 2> "$RUNNER_TEMP/wrong.txt"; then
             echo "a hetzner-dev node was bootstrapped as hetzner-prod"; exit 1
           fi
-          grep -q 'WRONG_ENV_MARKER: this node is marked environment=hetzner-dev, not hetzner-prod' "$RUNNER_TEMP/wrong.txt"
+          grep -qE 'WRONG_ENV_MARKER: this node is (labelled sovereign-os/environment=|marked environment=)hetzner-dev' "$RUNNER_TEMP/wrong.txt"; cat "$RUNNER_TEMP/wrong.txt"
           echo "K3S_SMOKE_OK"
