@@ -123,14 +123,19 @@ Operations: adding `LITELLM_SALT_KEY` and rotating the master key —
 ## FAQ
 **Q: "Not connected to DB" at login?** The UI needs Postgres — it's DB-backed here (CNPG
 `litellm`). If you see this, the litellm pod isn't connected; check it's running.
-**Q: How do I add a real model?** Add it to `litellm.proxy_config.model_list` with the
-provider + an API key secret, then `helm upgrade`. Inference runs on the STACKIT managed
-three-tier set (reasoning=Qwen3-VL-235B · standard/worker=gpt-oss-20b · embeddings=
-Qwen3-VL-Embedding-8B); the offline mock-model serves embeddings only on kind/local.
-**Q: When does STACKIT get called?** Only as the **last-resort** fallback when every self-hosted
-route fails/overloads, or for **vision** inputs (`sovereign-vision`). Cost is hard-capped on the
-agent virtual key (`litellmAgentKey.maxBudget` per `budgetDuration`; the per-model
-`modelMaxBudget` is a LiteLLM Enterprise feature and is not used) and surfaced in Monitoring.
+**Q: How do I add a real model?** On dev and production: by hand in that environment's LiteLLM
+("Owner runbook — adding or changing a model" below); nothing in git defines a model there. On a
+laptop or another install that uses the chart's own config, add it to
+`litellm.proxy_config.model_list` with the provider and an API key secret, then `helm upgrade`.
+The chart's default list has `stackit-gpt-oss-20b`, `stackit-qwen3-vl-235b` and the offline
+`mock-embedding`; `values.stackit-managed.yaml` lists the STACKIT set (gpt-oss-20b,
+Qwen3-VL-235B, Qwen3-VL-Embedding-8B).
+**Q: When does STACKIT get called?** Whenever a role (`sovereign-strong` / `-worker` /
+`-embedding`) maps to a STACKIT model. The chart configures no fallback chain (see "Fallbacks per
+role"), and the old `sovereign-vision` name is now only a deprecated alias of `sovereign-strong`.
+Cost is hard-capped on the agent virtual key (`litellmAgentKey.maxBudget` per `budgetDuration`; the
+per-model `modelMaxBudget` is a LiteLLM Enterprise feature and is not used) and surfaced in
+Monitoring.
 **Q: Why a scoped key for agents?** Least privilege (security.md): agents can only reach the
 granted models, capped, and every call is attributable.
 **Q: Spend shows 0.** The alias has no price. See "Prices and budgets" below — an unpriced
@@ -323,7 +328,11 @@ reasoning_effort: dev "low" ≠ prod undefined`), 2 = an environment could not b
 
 * **Release gate (production).** `scripts/release.sh` runs it before the production deploy (phases `deploy` and
   `all`). A difference or an unreachable dev **stops the release**, naming it. `--no-gateway-parity` (prod.yml:
-  the `skip_gateway_parity` input) skips it explicitly and says so in the release output. In `prod.yml` the
+  the `skip_gateway_parity` input) skips it explicitly and says so in the release output. Run locally, the
+  check needs `DEV_KUBECONFIG` and `PROD_KUBECONFIG` (or `KUBECONFIG`) in the shell.
+* **Different models on dev and production are allowed (owner decision, 2026-11-29).** Parity is a check, not
+  a rule: when the two environments are meant to differ, the check keeps reporting it, and the owner releases
+  with `--no-gateway-parity` as an explicit choice (see [`docs/ops/releasing.md`](../ops/releasing.md)). In `prod.yml` the
   check reads dev through the prod-environment secret **`DEV_PARITY_KUBECONFIG`** (dev's CI kubeconfig,
   `scripts/dev/ci-kubeconfig.sh`, is enough); until the owner sets it, production releases need the skip input.
 * **Smoke test.** `scripts/smoke-test.sh` checks that the ConfigMap carries no config model and that every live

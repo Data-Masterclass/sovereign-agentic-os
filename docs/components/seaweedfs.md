@@ -10,9 +10,21 @@ Upstream record: [`components/seaweedfs/UPSTREAM.md`](../../components/seaweedfs
 
 ## Where it stands
 
-Phase 2: a **side-by-side trial**, off by default (`objectStorage.seaweedfs.enabled`). MinIO stays the live store and
-the `minio` Service keeps selecting it until the cutover (spec §6, P3); after the cutover `minio` stays as a permanent
-alias of the SeaweedFS pod (owner decision 3).
+Phase 2 (as of 2026-11-29): a **side-by-side trial behind a flag**. Nothing is switched over: MinIO is still the live
+object store on the laptop, dev and production ([`minio.md`](minio.md)), and the `minio` Service keeps selecting it until
+the cutover (spec §6, P3); after the cutover `minio` stays as a permanent alias of the SeaweedFS pod (owner decision 3).
+
+| Where | `objectStorage.seaweedfs.enabled` / `.trial.enabled` | Source |
+|---|---|---|
+| Chart default, laptop, STACKIT profile, production | off / off | `charts/sovereign-agentic-os/values.yaml` |
+| Dev, g2i.8 profile (`values.dev.yaml` alone) | off / off (with it on, memory limits would reach 85.8 %) | `values.dev.yaml` |
+| Dev, m2i.4 node (`values.dev.yaml` + `values.dev.m2i4.yaml`) | **on / on** (owner, 2026-11-29; #420, #423) | `values.dev.m2i4.yaml` |
+
+The room on the m2i.4 node comes from ClickHouse: its dev limit there went from 3Gi to 2816Mi (measured use about
+1.4Gi). When the values were merged (2026-11-29) they were not yet rolled out: the dev cluster had no SeaweedFS pod
+and ClickHouse still at 3Gi (checked read-only). The trial itself is run by hand after that deploy, with
+`scripts/ops/seaweedfs-trial.sh` (below). Spec §12 has the measurements and the capacity figures. Rollback: both
+flags back to `false` (this removes the trial and its PVC; MinIO is never touched).
 
 | Object | Name | Notes |
 |---|---|---|
