@@ -80,6 +80,7 @@ SSH_ALLOW='' SERVER_LOCATION='' FLAVOUR='' STORAGE=local-path INGRESS_MODE=hostp
 HCLOUD_TOKEN_FILE='' HCLOUD_NETWORK='' VELERO_BUCKET='' VELERO_LOCATION='' VELERO_CREDS_FILE=''
 VELERO_SC_MAP='' ACME_EMAIL=${ACME_EMAIL:-contact@datamasterclass.com} SKIP_RAID_CHECK=''
 PHASES='preflight packages ssh firewall k3s marker addons' TUNNEL_PORT='' KUBECONFIG_OUT=''
+SSH_KEY='' I_KNOW_SSH_ALLOW=''
 
 usage() { sed -n '9,14p' "$0" | sed 's/^# \{0,1\}//'; echo "  full reference: the header of $0 and docs/ops/install-hetzner.md"; }
 refuse() { echo "BOOTSTRAP_REFUSED: $*" >&2; exit 1; }
@@ -109,6 +110,8 @@ while [ $# -gt 0 ]; do
     --acme-email)              ACME_EMAIL=${2:-}; shift ;;
     --skip-raid-check)         SKIP_RAID_CHECK=1 ;;
     --fetch-kubeconfig)        FETCH_KUBECONFIG=1 ;;
+    --ssh-key)                 SSH_KEY=${2:-}; shift ;;
+    --i-know-ssh-allow)        I_KNOW_SSH_ALLOW=1 ;;
     --tunnel-port)             TUNNEL_PORT=${2:-}; shift ;;
     --kubeconfig-out)          KUBECONFIG_OUT=${2:-}; shift ;;
     -h|--help)                 usage; exit 0 ;;
@@ -127,6 +130,28 @@ TUNNEL_PORT=${TUNNEL_PORT:-$PORT_DEFAULT}
 [ -n "$SSH_TARGET" ] || [ -n "$LOCAL" ] || refuse "give --ssh <user@host> (from your machine) or --local (on the node)"
 [ -z "$SSH_TARGET" ] || [ -z "$LOCAL" ] || refuse "--ssh and --local exclude each other"
 SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20)
+# --ssh-key: offer exactly this key. sshd allows 3 attempts (MaxAuthTries, ssh phase); an agent that offers
+# several keys first can use them up ("Too many authentication failures") — IdentitiesOnly stops that.
+if [ -n "$SSH_KEY" ]; then
+  [ -r "$SSH_KEY" ] || refuse "--ssh-key '$SSH_KEY' is not readable"
+  SSH_OPTS+=(-i "$SSH_KEY" -o IdentitiesOnly=yes)
+fi
+
+# judge_markers <where> <k3s installed: yes|no> <config label> <api: ok|down> <api marker>
+# The node's environment, from TWO sources: the label k3s-node.sh writes into /etc/rancher/k3s/config.yaml
+# (readable with the API server down) and the marker ConfigMap. Any source naming another env refuses; an
+# installed k3s whose env can be read from neither source refuses too — an unreadable API is never "no marker".
+judge_markers() {
+  local where=$1 present=$2 cfg=$3 api=$4 m=$5
+  [ -z "$cfg" ] || [ "$cfg" = "$ENV_NAME" ] || refuse "WRONG_ENV_MARKER: $where is labelled sovereign-os/environment=$cfg in /etc/rancher/k3s/config.yaml, not $ENV_NAME — refusing to touch it"
+  [ -z "$m" ] || [ "$m" = "$ENV_NAME" ] || refuse "WRONG_ENV_MARKER: $where is marked environment=$m, not $ENV_NAME — refusing to touch it"
+  if [ "$present" = yes ] && [ -z "$cfg" ] && { [ "$api" != ok ] || [ -z "$m" ]; }; then
+    refuse "MARKER_UNREADABLE: $where runs k3s, but its environment can be read neither from /etc/rancher/k3s/config.yaml nor from the API (api: $api) — refusing to touch it. If it is a half-finished bootstrap of THIS env, remove /usr/local/bin/k3s and run again."
+  fi
+  return 0
+}
+# The label k3s-node.sh writes; prints the env or nothing.
+cfg_label() { sed -n 's/^ *- "sovereign-os\/environment=\([a-z0-9-]*\)"$/\1/p' "$1" 2>/dev/null | head -1 || true; }
 
 # --fetch-kubeconfig: the operator's kubeconfig for this node, through the SSH tunnel. Read-only on
 # the node; the file is written with mode 600 and never printed.
@@ -238,12 +263,30 @@ if [ -n "$SSH_TARGET" ]; then
   [ -n "$YES" ] || refuse "this changes $SSH_TARGET (firewall, SSH, k3s): run --dry-run first, then add --yes"
   say "probe $SSH_TARGET (read-only)"
   probe=$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" \
-    '. /etc/os-release; echo "os=$ID-$VERSION_ID"; if command -v k3s >/dev/null 2>&1; then echo "marker=$(k3s kubectl -n kube-public get configmap sovereign-os-environment -o jsonpath={.data.environment} 2>/dev/null || true)"; else echo marker=; fi') \
+    '. /etc/os-release; echo "os=$ID-$VERSION_ID"; echo "client=${SSH_CONNECTION%% *}"
+     echo "cfg=$(sed -n "s/^ *- \"sovereign-os\/environment=\([a-z0-9-]*\)\"$/\1/p" /etc/rancher/k3s/config.yaml 2>/dev/null | head -1)"
+     if [ -x /usr/local/bin/k3s ]; then echo k3s=yes
+       if /usr/local/bin/k3s kubectl get --raw /readyz >/dev/null 2>&1; then echo api=ok
+         echo "marker=$(/usr/local/bin/k3s kubectl -n kube-public get configmap sovereign-os-environment -o jsonpath={.data.environment} 2>/dev/null || true)"
+       else echo api=down; echo marker=; fi
+     else echo k3s=no; echo api=down; echo marker=; fi') \
     || refuse "cannot reach $SSH_TARGET over SSH (host key in known_hosts? key-based root login? docs/ops/install-hetzner.md P3)"
   note "$(printf '%s' "$probe" | tr '\n' ' ')"
   case $probe in *os=ubuntu-24.04*) ;; *) refuse "$SSH_TARGET is not Ubuntu 24.04" ;; esac
-  m=$(printf '%s\n' "$probe" | sed -n 's/^marker=//p')
-  [ -z "$m" ] || [ "$m" = "$ENV_NAME" ] || refuse "WRONG_ENV_MARKER: $SSH_TARGET is marked environment=$m, not $ENV_NAME — refusing to touch it"
+  pv() { printf '%s\n' "$probe" | sed -n "s/^$1=//p" | head -1; }
+  judge_markers "$SSH_TARGET" "$(pv k3s)" "$(pv cfg)" "$(pv api)" "$(pv marker)"
+  # The operator must stay inside the SSH allowlist, or the firewall phase locks them out.
+  client=$(pv client)
+  if has_phase firewall && [ -z "$I_KNOW_SSH_ALLOW" ]; then
+    [ -n "$client" ] || refuse "SSH_ALLOW_UNVERIFIED: the node did not report your source address (SSH_CONNECTION); pass --i-know-ssh-allow if you are sure --ssh-allow covers it"
+    # shellcheck disable=SC2086 # $SSH_ALLOW is a word list of CIDRs by design
+    python3 -c 'import ipaddress, sys
+ip = ipaddress.ip_address(sys.argv[1])
+sys.exit(0 if any(ip in ipaddress.ip_network(c, strict=False) for c in sys.argv[2:] if ipaddress.ip_network(c, strict=False).version == ip.version) else 1)' \
+      "$client" $SSH_ALLOW \
+      || refuse "SSH_ALLOW_LOCKOUT: you reach $SSH_TARGET from $client, which is not inside --ssh-allow ($SSH_ALLOW); the firewall would lock you out. Add it, or pass --i-know-ssh-allow (e.g. you come through a jump host that is listed)"
+    note "your source $client is inside --ssh-allow"
+  fi
   say "ship the bootstrap to $SSH_TARGET:$REMOTE_DIR"
   ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "rm -rf $REMOTE_DIR && mkdir -m 700 -p $REMOTE_DIR/secrets"
   tar -C "$REPO_ROOT" -cf - "${BUNDLE[@]}" | ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "tar -C $REMOTE_DIR -xf -"
@@ -306,7 +349,7 @@ wait_for() { # wait_for <what> <command…>
   done
   note "ok: $what"
 }
-k3s_present() { [ -x "$R/usr/local/bin/k3s" ] || command -v k3s >/dev/null 2>&1; }
+k3s_present() { [ -x "$R/usr/local/bin/k3s" ]; }
 marker_now() { "${KUBECTL[@]}" -n kube-public get configmap sovereign-os-environment -o jsonpath='{.data.environment}' 2>/dev/null || true; }
 
 say "bootstrap env=$ENV_NAME platform=$PLATFORM flavour=$FLAVOUR storage=$STORAGE ingress=$INGRESS_MODE${DRY_RUN:+ (DRY RUN: nothing is changed)}"
@@ -329,10 +372,13 @@ if has_phase preflight; then
     if [ -r "$R/proc/swaps" ] && [ "$(wc -l < "$R/proc/swaps")" -gt 1 ]; then
       echo "   !!! swap is ON: the kubelet's memory accounting assumes none — install without a swap partition (docs/ops/install-hetzner.md P2)" >&2
     fi
+    cfg=$(cfg_label "$R/etc/rancher/k3s/config.yaml")
     if k3s_present; then
-      m=$(marker_now)
-      [ -z "$m" ] || [ "$m" = "$ENV_NAME" ] || refuse "WRONG_ENV_MARKER: this node is marked environment=$m, not $ENV_NAME — refusing to touch it"
-      note "existing k3s, marker '${m:-none}': this env"
+      if "${KUBECTL[@]}" get --raw /readyz >/dev/null 2>&1; then api=ok; m=$(marker_now); else api=down; m=''; fi
+      judge_markers "this node" yes "$cfg" "$api" "$m"
+      note "existing k3s (label '${cfg:-none}', API $api, marker '${m:-none}'): this env"
+    else
+      judge_markers "this node" no "$cfg" down ''
     fi
     if [ "$PLATFORM" = dedicated ]; then
       if [ -n "$SKIP_RAID_CHECK" ]; then
@@ -510,6 +556,8 @@ EOF
     # capacity gate compares it with the budget's flavour.
     TYPE_LABEL='  - "node.kubernetes.io/instance-type='"$FLAVOUR"'"'
   fi
+  NODEPORT_ADDRESSES=127.0.0.1/32
+  [ "$INGRESS_MODE" != loadbalancer ] || NODEPORT_ADDRESSES=127.0.0.1/32,10.0.0.0/8
   put /etc/rancher/k3s/config.yaml 0600 <<EOF
 # Written by scripts/bootstrap/k3s-node.sh ($ENV_NAME, $PLATFORM). Reference: https://docs.k3s.io/cli/server
 write-kubeconfig-mode: "0600"
@@ -531,6 +579,12 @@ kubelet-arg:
   - "system-reserved=cpu=500m,memory=1Gi"
   - "eviction-hard=memory.available<500Mi,nodefs.available<10%,imagefs.available<10%"
 $KUBELET_PROVIDER
+# NodePorts listen on loopback only. kube-proxy DNATs a NodePort to a pod BEFORE ufw's INPUT chain sees it
+# (forwarded traffic, allowed by the route rule to the pod network), so ufw alone would NOT close them.
+# Host ports (ingress 80/443) are CNI portmap rules and are not affected. With a Hetzner Load Balancer
+# (--ingress-mode loadbalancer) the LB reaches the NodePorts over the private network (10.0.0.0/8) only.
+kube-proxy-arg:
+  - "nodeport-addresses=$NODEPORT_ADDRESSES"
 node-label:
   - "sovereign-os/environment=$ENV_NAME"
 $TYPE_LABEL

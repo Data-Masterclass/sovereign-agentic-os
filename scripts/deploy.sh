@@ -308,7 +308,13 @@ else
 if [ -n "$FIRST_INSTALL" ]; then
   # HETZNER-PROD FIRST INSTALL (docs/ops/install-hetzner.md, stage A). Refused once a release
   # exists: from then on the live release is the source of truth, as on STACKIT production.
-  [ -z "$REV_BEFORE" ] || { echo "FIRST_INSTALL_REFUSED — $DEPLOY_ENV already has release $REL (revision $REV_BEFORE); deploy without --first-install" >&2; exit 1; }
+  # Asked explicitly, not inferred from revision_of (which reads an error as "no history"): Helm's own
+  # release Secrets. A failed read is a refusal, never "no release".
+  if ! rel_secrets=$(kubectl --context "$CTX" -n "$NS" get secret -l "owner=helm,name=$REL" -o name 2>&1); then
+    echo "FIRST_INSTALL_REFUSED — cannot tell whether $REL exists on $DEPLOY_ENV (${rel_secrets##*$'\n'}); nothing was changed" >&2; exit 1
+  fi
+  [ -z "$rel_secrets" ] && [ -z "$REV_BEFORE" ] \
+    || { echo "FIRST_INSTALL_REFUSED — $DEPLOY_ENV already has release $REL (${REV_BEFORE:+revision $REV_BEFORE, }$(printf '%s' "$rel_secrets" | wc -l | tr -d ' ') release secret(s)); deploy without --first-install" >&2; exit 1; }
   BASE=${HETZNER_PROD_BASE_VALUES:-$HOME/.sovereign-os-secrets/hetzner-prod/values.base.yaml}
   [ -s "$BASE" ] || { echo "HETZNER_PROD_BASE_VALUES_MISSING — $BASE is missing or empty (export it from STACKIT production: docs/ops/install-hetzner.md, step P6)" >&2; exit 1; }
   say "first install: deriving the values from $BASE (no live release yet)"
@@ -509,6 +515,17 @@ esac
 # a throwaway test render keep the chart's published default secrets; a real deploy must never
 # carry it, whatever set it (the chart default, the live release, the dev values, VALUES_OVERLAY).
 # The values are merged in the order helm applies them; anything but false/absent refuses.
+# OFF-CLUSTER WRITERS (the Hetzner envs, EVERY deploy, the first install included). Their values start from
+# STACKIT's (hetzner-prod: STACKIT production's own release values), so a backup target, a WAL archive or a
+# shared managed datastore in them is STACKIT's. Refused unless it is off or points at Hetzner Object Storage.
+# Read-only, before anything is changed (docs/ops/install-hetzner.md "Off-cluster writers").
+case $DEPLOY_ENV in
+  hetzner-prod|hetzner-dev)
+    say "off-cluster writers: nothing may write outside this cluster except to Hetzner Object Storage"
+    python3 scripts/lib/offsite-writers.py "$CHART/values.yaml" "$VALUES" ${OVERLAY_ARGS[@]+"${OVERLAY_ARGS[@]}"} | sed 's/^/   /' \
+      || { echo "DEPLOY_REFUSED — off-cluster writers (listed above); nothing was changed" >&2; exit 1; } ;;
+esac
+
 say "test-render switch: global.allowChartDefaultSecrets must not be set for a deploy"
 if ! python3 - "$CHART/values.yaml" "$VALUES" ${OVERLAY_ARGS[@]+"${OVERLAY_ARGS[@]}"} <<'PY'
 import sys, yaml
