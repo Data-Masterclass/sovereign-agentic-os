@@ -329,8 +329,12 @@ class MainPolaris:
     def tables(self, ns):
         return {t for t in STATE["registered"] if t[0] == ns}
 
+    load_status = 200
+
     def metadata_location(self, ns, name):
-        return f"{BASE}/{ns}/{name}/metadata/00000-a.metadata.json"
+        if self.load_status != 200:
+            return self.load_status, None
+        return 200, f"{BASE}/{ns}/{name}/metadata/00000-a.metadata.json"
 
     def register(self, ns, name, location):
         STATE["registered"].add((ns, name))
@@ -396,8 +400,11 @@ class Main(unittest.TestCase):
         code, _ = self.main(RECOVER_TRIGGER="switch")
         self.assertEqual(code, 0)
         self.assertEqual(len(self.registers()), 2)
-        self.assertEqual([st for _, st in self.s3.puts], ["pending", "done"])
+        statuses = [st for _, st in self.s3.puts]
+        self.assertEqual((statuses[0], statuses[-1], set(statuses[1:-1])), ("pending", "done", {"pending"}))
         self.assertEqual(self.s3.puts[0][0], f"_polaris-catalog-recovery/lakehouse-{CUT}.json")
+        first = json.loads(self.s3.objects[rc.marker_key("lakehouse", CUT)][0])
+        self.assertEqual(sorted((e["table"], e["state"]) for e in first["entries"]), [("kpis", "registered"), ("sales", "registered")])
         # A recovered table is dropped later (without purge, its files stay): no later run may bring it back.
         STATE["registered"].discard(("platform", "kpis"))
         for trigger in ("switch", "none"):
@@ -407,10 +414,102 @@ class Main(unittest.TestCase):
             self.assertEqual(self.registers(), [])
         self.assertNotIn(("platform", "kpis"), STATE["registered"])
 
-    def test_f1_a_pending_marker_resumes_after_a_failed_switch_release(self):
+    def pending(self, entries):
+        self.s3.objects[rc.marker_key("lakehouse", CUT)] = (json.dumps({"status": "pending", "entries": entries}).encode(), 0)
+
+    SALES = {"namespace": "personal_u1", "table": "sales", "dir": f"sales-{U}", "metadata": "00001-b.metadata.json"}
+    KPIS = {"namespace": "platform", "table": "kpis", "dir": "kpis", "metadata": "00000-a.metadata.json"}
+
+    def test_r1_a_pending_marker_resumes_only_its_stored_plan(self):
+        # The partial run registered sales; sales was dropped since; kpis failed. A new lost-looking dir appeared.
+        self.pending([{**self.SALES, "state": "registered"}, {**self.KPIS, "state": "failed"}])
+        self.s3.objects["wh/sales/newcomer/metadata/00000-a.metadata.json"] = (b"{}", 5)
+        code, out = self.main(RECOVER_TRIGGER="none")
+        self.assertEqual(code, 0)
+        self.assertEqual([c[1:3] for c in self.registers()], [("platform", "kpis")])
+        self.assertIn("dropped-since", out)                       # sales stays dropped
+        self.assertNotIn(("sales", "newcomer"), STATE["registered"])  # never re-planned
+        self.assertEqual(self.s3.puts[-1][1], "done")
+
+    def test_r1_resume_skips_an_entry_whose_dir_changed(self):
+        self.pending([{**self.SALES, "metadata": "00000-a.metadata.json", "state": "planned"}])
+        code, out = self.main(RECOVER_TRIGGER="none")
+        self.assertEqual((code, self.registers()), (0, []))
+        self.assertIn("changed-since-plan", out)
+
+    def test_r1_resume_leaves_a_table_registered_meanwhile_alone(self):
+        STATE["registered"].add(("platform", "kpis"))
+        STATE["namespaces"].add("platform")
+        self.pending([{**self.KPIS, "state": "planned"}])
+        code, out = self.main(RECOVER_TRIGGER="none")
+        self.assertEqual((code, self.registers()), (0, []))
+
+    def test_r1_a_pending_marker_without_a_plan_never_registers(self):
         self.s3.objects[rc.marker_key("lakehouse", CUT)] = (json.dumps({"status": "pending"}).encode(), 0)
-        code, _ = self.main(RECOVER_TRIGGER="none")
-        self.assertEqual((code, len(self.registers()), self.s3.puts[-1][1]), (0, 2, "done"))
+        code, out = self.main(RECOVER_TRIGGER="none")            # report path: WARN, exit 0
+        self.assertEqual((code, self.registers(), self.s3.puts), (0, [], []))
+        self.assertIn("--mark-done", out)
+        with self.assertRaises(RuntimeError):                     # an apply path fails closed
+            self.main(RECOVER_TRIGGER="switch")
+
+    def test_r1_mark_done_previews_then_closes_a_stuck_pending_marker(self):
+        self.pending([{**self.KPIS, "state": "failed"}])
+        code, out = self.main(RECOVER_CONTEXT="operator", RECOVER_MARK_DONE="true")
+        self.assertEqual((code, self.s3.puts), (0, []))
+        self.assertIn("MARK-DONE would write", out)
+        self.assertIn("1 stored entr(y/ies) not registered", out)
+        code, out = self.main(RECOVER_CONTEXT="operator", RECOVER_MARK_DONE="true", RECOVER_DRY_RUN="false")
+        self.assertEqual((code, self.s3.puts[-1][1]), (0, "done"))
+        STATE.pop("polaris", None)
+        code, out = self.main(RECOVER_TRIGGER="switch")
+        self.assertIn("SUMMARY done", out)
+        self.assertEqual(self.registers(), [])
+
+    def test_r1_mark_done_is_operator_only(self):
+        code, out = self.main(RECOVER_MARK_DONE="true")  # hook, report path: refused as a WARN, nothing written
+        self.assertEqual((code, self.s3.puts), (0, []))
+        self.assertIn("operator action", out)
+
+    def test_r2_a_broken_registered_table_is_a_warning_in_every_mode(self):
+        STATE["registered"].add(("personal_u1", "sales"))
+        STATE["namespaces"].add("personal_u1")
+        self.s3.objects["wh/personal_u1/sales/metadata/00000-z.metadata.json"] = (b"{}", 5)  # a second dir of that name
+        MainPolaris.load_status = 500
+        try:
+            code, out = self.main()
+            self.assertEqual(code, 0)
+            self.assertIn("WARN     SHADOW-UNKNOWN personal_u1.sales: loadTable HTTP 500", out)
+            code, out = self.main(RECOVER_TRIGGER="switch")
+            self.assertEqual(code, 0)
+            self.assertIn("SHADOW-UNKNOWN", out)
+        finally:
+            MainPolaris.load_status = 200
+
+    def test_r2_a_scan_error_never_fails_a_report_but_fails_an_apply(self):
+        def boom(*a, **k):
+            raise OSError("S3 unreachable")
+        self.s3.get_paginator = boom
+        code, out = self.main()
+        self.assertEqual(code, 0)
+        self.assertIn("WARN     the report is incomplete: OSError: S3 unreachable", out)
+        code, out = self.main(RECOVER_CONTEXT="operator")          # operator dry run: also a report
+        self.assertEqual(code, 0)
+        with self.assertRaises(OSError):
+            self.main(RECOVER_TRIGGER="switch")
+        with self.assertRaises(OSError):
+            self.main(RECOVER_CONTEXT="operator", RECOVER_DRY_RUN="false")
+
+    def test_r2_polaris_unreachable_does_not_fail_a_report(self):
+        orig = MainPolaris.catalog_created_ms
+        MainPolaris.catalog_created_ms = lambda self: (_ for _ in ()).throw(RuntimeError("read catalog: HTTP 503"))
+        try:
+            code, out = self.main()
+            self.assertEqual(code, 0)
+            self.assertIn("WARN", out)
+            with self.assertRaises(RuntimeError):
+                self.main(RECOVER_TRIGGER="switch")
+        finally:
+            MainPolaris.catalog_created_ms = orig
 
     def test_f1_a_failed_register_leaves_the_marker_pending(self):
         def refuse(ns, name, location):
@@ -423,7 +522,9 @@ class Main(unittest.TestCase):
         finally:
             MainPolaris.register = orig
         self.assertEqual(code, 1)
-        self.assertEqual([st for _, st in self.s3.puts], ["pending"])
+        self.assertEqual({st for _, st in self.s3.puts}, {"pending"})
+        m = json.loads(self.s3.objects[rc.marker_key("lakehouse", CUT)][0])
+        self.assertEqual({e["state"] for e in m["entries"]}, {"failed"})
 
     def test_f1_a_dry_run_on_the_switch_writes_no_marker(self):
         code, _ = self.main(RECOVER_TRIGGER="switch", RECOVER_DRY_RUN="true")

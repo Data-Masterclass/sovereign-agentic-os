@@ -153,4 +153,21 @@ d=[x for x in yaml.safe_load_all(open('$T/r.yaml')) if x]
 n=[x for x in d if x['kind']=='NetworkPolicy' and x['metadata']['name'] in ('polaris-allow-callers','object-storage-allow-callers')]
 print(' '.join(sorted(x['metadata']['name'] for x in n if 'polaris-recover' in yaml.safe_dump(x))))
 ")"
+# The trigger decision (soa.polarisRecoverTrigger) with a LIVE value: `helm template` has no cluster, so a copy of the
+# chart gets a probe template that calls the helper exactly as polaris-recover.yaml does, with the lookup's result as
+# an argument.
+cp -R "$CHART" "$T/tc"
+trig() { # trig <live> <stated> <next>
+  printf '%s\n' "{{- \$r := include \"soa.polarisRecoverTrigger\" (dict \"live\" \"$1\" \"stated\" \"$2\" \"next\" \"$3\") | fromJson }}" \
+    'apiVersion: v1' 'kind: ConfigMap' 'metadata: { name: trigger-probe }' 'data: { prev: "{{ $r.prev }}", trigger: "{{ $r.trigger }}" }' \
+    > "$T/tc/templates/trigger-probe.yaml"
+  out=$(helm template t "$T/tc" -n agentic-os --skip-schema-validation --set global.allowChartDefaultSecrets=true -s templates/trigger-probe.yaml 2>"$T/err"); rc=$?; err=$(cat "$T/err")
+}
+trig in-memory "" relational-jdbc;        check "lookup finds in-memory, no value -> switch" 'trigger: "switch"' "$out"
+trig relational-jdbc "" relational-jdbc;  check "lookup finds relational-jdbc -> none" 'trigger: "none"' "$out"
+trig relational-jdbc in-memory relational-jdbc; rc_is "lookup relational-jdbc + value in-memory -> the render fails" 1
+check "  saying the live value decides" "the live value decides" "$err"
+trig in-memory in-memory relational-jdbc; check "lookup and value agree -> used" 'trigger: "switch"' "$out"
+trig "" in-memory relational-jdbc;        check "lookup empty + value in-memory -> the value is used (switch)" 'trigger: "switch"' "$out"
+trig "" "" relational-jdbc;               check "lookup empty, no value -> none" 'prev: "", trigger: "none"' "$out"
 finish polaris-hooks-chart && echo POLARIS_HOOKS_CHART_OK

@@ -21,5 +21,6 @@ r --context x --written-before;     rc_is "--written-before without a value: ref
 r --context x --namespace "";       rc_is "an empty value: refused" 2
 r --bogus;                          rc_is "an unknown flag: refused" 2; check "  saying so" "unknown argument --bogus" "$out"
 r --context nope;                   rc_is "a context the kubeconfig does not hold: refused" 2; check "  saying so" "listed 0 times" "$out"
+r --mark-done --context nope; rc_is "--mark-done is a flag (parsed, then the unknown context refuses)" 2; check "  saying so" "listed 0 times" "$out"
 r --help;                           rc_is "--help exits 0" 0; check "  with the usage" "--context <ctx>" "$out"
 finish polaris-recover-catalog-script && echo POLARIS_RECOVER_SCRIPT_OK

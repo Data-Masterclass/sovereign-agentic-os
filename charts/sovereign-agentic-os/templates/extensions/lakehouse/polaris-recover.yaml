@@ -1,8 +1,25 @@
-{{- if and .Values.polaris.enabled .Values.polaris.catalogRecovery.enabled }}
 {{- /*
   SPDX-License-Identifier: Apache-2.0
   Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
 
+  soa.polarisRecoverTrigger (dict "live" <type the lookup found, "" = none> "stated" <previousPersistenceType>
+  "next" <this release's type>) -> JSON {"prev", "trigger"}. The live value wins; the stated one is used only when
+  the lookup found nothing; both present and different fails the render. trigger = switch only for
+  in-memory -> relational-jdbc.
+*/}}
+{{- define "soa.polarisRecoverTrigger" -}}
+{{- $live := .live }}{{- $stated := .stated }}
+{{- if and $stated (not (has $stated (list "in-memory" "relational-jdbc"))) }}
+{{- fail (printf "polaris.catalogRecovery.previousPersistenceType must be empty (look it up), in-memory or relational-jdbc (got %q)" $stated) }}
+{{- end }}
+{{- if and $live $stated (ne $live $stated) }}
+{{- fail (printf "polaris.catalogRecovery.previousPersistenceType=%q, but the live Polaris Deployment runs %q: the live value decides; remove previousPersistenceType (it is only for a deploy path without lookup)" $stated $live) }}
+{{- end }}
+{{- $prev := $live | default $stated }}
+{{- dict "prev" $prev "trigger" (ternary "switch" "none" (and (eq $prev "in-memory") (eq .next "relational-jdbc"))) | toJson }}
+{{- end -}}
+{{- if and .Values.polaris.enabled .Values.polaris.catalogRecovery.enabled }}
+{{- /*
   CATALOG RECOVERY (incident 2026-11-29). An install that ran Polaris `in-memory` and upgraded to the
   relational-jdbc default starts with an EMPTY JDBC catalog; its Iceberg tables are still under
   polaris.catalog.baseLocation but no longer registered, so Trino answers SCHEMA_NOT_FOUND.
@@ -17,9 +34,11 @@
     * RECOVER_TRIGGER=switch when the LIVE Polaris Deployment (Helm `lookup`, read before this upgrade is
       applied) runs POLARIS_PERSISTENCE_TYPE=in-memory and this release renders relational-jdbc. Anything
       else — a fresh install, a durable install, `helm template`, a GitOps tool that renders without lookup — is
-      `none`. `catalogRecovery.previousPersistenceType` states the previous type instead of looking it up.
+      `none`. `catalogRecovery.previousPersistenceType` states the previous type ONLY when the lookup finds no
+      live Polaris; when both exist and disagree the render fails (soa.polarisRecoverTrigger below).
     * a marker `<bucket>/_polaris-catalog-recovery/<catalog>-<createTimestamp>.json` makes it one-shot
-      (pending before the first register, done after a clean run; a pending one resumes on the next upgrade).
+      (pending — holding the plan — before the first register, done after a clean run; a pending one resumes
+      ONLY its stored plan on the next upgrade; a report never fails the Job).
     * every other run is a REPORT (dry run) that names what it would register and points at
       scripts/ops/polaris-recover-catalog.sh — a lost metastore (fresh Postgres, bucket kept) is never
       recovered automatically, and a table dropped after the recovery never comes back.
@@ -39,22 +58,19 @@
 {{- fail (printf "polaris.catalogRecovery.writtenBefore %q is in the future: the hook only registers tables written before the catalog existed (a later cutoff is a one-time operator decision: scripts/ops/polaris-recover-catalog.sh --written-before)" (toString .)) }}
 {{- end }}
 {{- end }}
-{{- $prev := toString ($rc.previousPersistenceType | default "") }}
-{{- if and $prev (not (has $prev (list "in-memory" "relational-jdbc"))) }}
-{{- fail (printf "polaris.catalogRecovery.previousPersistenceType must be empty (look it up), in-memory or relational-jdbc (got %q)" $prev) }}
-{{- end }}
-{{- if not $prev }}
+{{- $live := "" }}
 {{- with (lookup "apps/v1" "Deployment" .Release.Namespace "polaris") }}
 {{- range ((.spec).template.spec.containers | default list) }}
 {{- if eq .name "polaris" }}
 {{- range (.env | default list) }}
-{{- if eq .name "POLARIS_PERSISTENCE_TYPE" }}{{ $prev = toString (.value | default "") }}{{ end }}
+{{- if eq .name "POLARIS_PERSISTENCE_TYPE" }}{{ $live = toString (.value | default "") }}{{ end }}
 {{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
-{{- end }}
-{{- $trigger := ternary "switch" "none" (and (eq $prev "in-memory") (eq $pl.persistenceType "relational-jdbc")) }}
+{{- $tr := include "soa.polarisRecoverTrigger" (dict "live" $live "stated" (toString ($rc.previousPersistenceType | default "")) "next" $pl.persistenceType) | fromJson }}
+{{- $prev := $tr.prev }}
+{{- $trigger := $tr.trigger }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
