@@ -13,7 +13,7 @@ UI to find the object.
 > `os-ui/core/kernel/config-secret-guard.test.ts`, so every citation here still resolves at `14ed35ce`.
 
 > **Line numbers have drifted since (checked 2026-11-29).** A `path:line` citation points at that 14 November
-> commit; the files have grown since (`charts/sovereign-agentic-os/values.yaml` is 3,140 lines now, not 1,478),
+> commit; the files have grown since (`charts/sovereign-agentic-os/values.yaml` is about 3,150 lines now, not 1,478),
 > so search for the key or symbol rather than trusting the number. The rows corrected on 2026-11-29 say so.
 
 This page is for an engineer who already knows dbt, Dagster, Trino, LangGraph, Langfuse, LiteLLM,
@@ -2786,7 +2786,7 @@ makes a tool *visible* to the gate, not held by it: the posture per tool is deci
 
 ## Appendix C — Helm flags and their defaults
 
-All keys from `charts/sovereign-agentic-os/values.yaml` (1478 lines on 14 November; 3,140 on 2026-11-29, so the
+All keys from `charts/sovereign-agentic-os/values.yaml` (1478 lines on 14 November; about 3,150 on 2026-11-29, so the
 `:NNN` line numbers below are stale). "Default" is the chart's own value.
 Keys marked **NOT FOUND** were looked for and do not exist — which is itself a fact worth recording,
 because several capabilities people assume are chart-gated are not.
@@ -2911,8 +2911,8 @@ agent's tool decision.) Rows re-checked on 2026-11-29 say so; the line numbers a
 | `ingress.enabled` | false | **true**, 7 hosts `:355`, `:359-370` |
 | `queryTool.image.tag` | `"0.6.2"` | `"0.3.0@sha256:310342ad…"` — an *older* query-tool, losing the promote-as-view allowlist `:276` |
 | LiteLLM `model_list` | 3 (`stackit-gpt-oss-20b`, `stackit-qwen3-vl-235b`, `mock-embedding`; 2026-11-29) | 3 (`stackit-gpt-oss-20b`, `stackit-qwen3-vl-embedding-8b`, `stackit-qwen3-vl-235b`; 2026-11-29). The old `sovereign-*` names are role aliases now |
-| LiteLLM `litellm_settings` | `callbacks: [langfuse_otel]`, `turn_off_message_logging`, `drop_params`, Valkey cache (2026-11-29) | **only** `drop_params` (2026-11-29) — the response cache and the Langfuse callback are dropped |
-| LiteLLM `general_settings` | includes `store_model_in_db: true` | `master_key` only — `store_model_in_db` dropped `:143` |
+| LiteLLM `litellm_settings` | `callbacks: [langfuse_otel]`, `turn_off_message_logging`, `drop_params`, Valkey cache (`cache`, `cache_params`) (2026-11-29) | the same: Helm deep-merges the overlay over `values.yaml`, and the overlay only re-states `drop_params: true` (`values.stackit-managed.yaml`, `litellm.proxy_config.litellm_settings`; its comment says tracing and redaction come from `values.yaml`). Corrected 2026-11-29 |
+| LiteLLM `general_settings` | includes `store_model_in_db: true` | adds only `master_key: os.environ/PROXY_MASTER_KEY`; `store_model_in_db: true` survives the deep merge (corrected 2026-11-29; it was listed as dropped) |
 | `egressProxy.allowlist` | 13 entries (2026-11-29) | 29 — adds GitHub, Supabase, Atlassian, Slack, Gmail, Purview, AzureML, AWS, GCP and Snowflake hosts, but **drops `api.kajabi.com`** `:234-266` |
 | `trino.catalog.iceberg.vendedCredentials` | false | true, with `oauth2SecretName: polaris-trino-oauth` `:385-386` |
 

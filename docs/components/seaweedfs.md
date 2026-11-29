@@ -33,8 +33,10 @@ still selecting MinIO, ClickHouse at 2816Mi (checked read-only). The trial is ru
 | Polaris 1.1.0 STS (`AssumeRole` against SeaweedFS) | **proven**: vended credentials PUT+GET inside the table location; `AccessDenied` outside it (sub-scoping enforced) |
 | Trino 476 | **passed**: CTAS of 1,500,000 rows (a 29.8 MB data file, written by multipart), INSERT, optimize, expire_snapshots, remove_orphan_files; final count 1,515,000 as expected |
 | pyiceberg 0.8 | **failed on a chart bug**: `PYICEBERG_ROWS` was rendered as `3e+06` (`ValueError` in `int()`), not on SeaweedFS. Fix: PR #425 (open on 2026-11-29) |
-| volume growth, vacuum, Velero hook | **pending** the re-run after #425 | Spec §12 has the measurements and the capacity figures. Rollback: both
-flags back to `false` (this removes the trial and its PVC; MinIO is never touched).
+| volume growth, vacuum, Velero hook | **pending** the re-run after #425 |
+
+Spec §12 has the measurements and the capacity figures. Rollback: both flags back to `false` (this removes the trial and
+its PVC; MinIO is never touched).
 
 | Object | Name | Notes |
 |---|---|---|
