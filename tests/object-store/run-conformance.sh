@@ -77,17 +77,17 @@ for _ in $(seq 1 60); do
   curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null || { docker logs "$NAME" 2>&1 | tail -40; echo "s3-conformance: SeaweedFS did not become healthy"; exit 1; }
+curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null || { docker logs "$NAME" 2>&1 | tail -40 || true; echo "s3-conformance: SeaweedFS did not become healthy"; exit 1; }
 
 rc=0
 S3_ENDPOINT="http://127.0.0.1:$PORT" AWS_ACCESS_KEY_ID="$AK" AWS_SECRET_ACCESS_KEY="$SK" \
-  S3_BUCKET="$TRIAL_BUCKET" STS_ROLE_ARN="$TRIAL_ROLE" STS_DENIED_BUCKET=lakehouse \
+  S3_BUCKET="$TRIAL_BUCKET" STS_ROLE_ARN="$TRIAL_ROLE" STS_DENIED_BUCKET="$TRIAL_BUCKET-denied" \
   python3 "$CHART/files/object-store/s3_conformance.py" || rc=$?
 
 state=$(docker inspect "$NAME" --format '{{.State.Status}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}')
 echo "s3-conformance: container $state"
 case "$state" in
   "running oom=false restarts=0") ;;
-  *) docker logs "$NAME" 2>&1 | grep -E '^[EF]' | tail -20; echo "s3-conformance: SeaweedFS did not survive the suite inside its chart memory limit"; rc=1 ;;
+  *) { docker logs "$NAME" 2>&1 | grep -E '^[EF]' | tail -20; } || true; echo "s3-conformance: SeaweedFS did not survive the suite inside its chart memory limit"; rc=1 ;;
 esac
 exit "$rc"

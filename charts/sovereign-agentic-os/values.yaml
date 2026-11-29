@@ -334,6 +334,10 @@ objectStorage:
       filerUploadMB: 16
       volumeUploadMB: 16
       volumeDownloadMB: 16
+    # Velero pre-backup hook (fs.meta.save): what Velero does when it fails. Continue during the trial (a broken trial
+    # pod must not fail the backup gate of a dev deploy, or the rollback); the cutover release sets Fail.
+    backupHook:
+      onError: Continue
     goMemLimit: 384MiB          # Go runtime soft limit (GOMEMLIMIT); keep it well under the memory limit
     priorityTier: app           # trial: never preempts a live service; the cutover moves it to infra (as MinIO)
     resources:
@@ -350,8 +354,9 @@ objectStorage:
       enabled: false
       bucket: seaweedfs-trial
       catalog: seaweedfs_trial
-      # Rows Trino writes with CTAS (tpch.sf1.lineitem = 6,001,215 rows, one Parquet file of ~200 MB: multipart).
-      trinoSourceTable: tpch.sf1.lineitem
+      # The table Trino copies with CTAS. tpch.sf1.orders = 1,500,000 rows, a ~30 MB Parquet data file: above Trino's
+      # 16 MiB S3 part size, so it is a multipart upload, and small enough for the in-Job Trino's 900 MiB heap.
+      trinoSourceTable: tpch.sf1.orders
       # Rows pyiceberg writes (two appends of this many rows each, ~150 MB of Parquet in total).
       pyicebergRows: 3000000
 

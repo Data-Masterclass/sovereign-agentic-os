@@ -8,8 +8,11 @@
 #             Trino and pyiceberg incl. multipart, volume growth + vacuum) and records the evidence, without touching
 #             MinIO, the live catalog, or production.
 # ARCHITECTURE:
-#   - DEV ONLY: refuses unless the kube context is the dev cluster (default `dmagosdev`, DEV_CONTEXT to override) and
-#     refuses `dmagenticos` (production) outright.
+#   - DEV ONLY: every kubectl and helm call is pinned to the dev context (`--context` / `--kube-context`, default
+#     `dmagosdev`, DEV_CONTEXT to override), never the current context. It refuses `dmagenticos` (production) outright,
+#     and refuses unless that context's API server is the dev cluster: its host carries the dev cluster's name as a
+#     DNS label (DEV_API_HOST_LABEL, default `dmagosdev`, as STACKIT SKE names its API endpoints) or equals
+#     DEV_API_SERVER when that is set; a host naming the production cluster always refuses.
 #   - Preconditions it checks, read-only: the release has objectStorage.seaweedfs.enabled + trial.enabled (the
 #     `seaweedfs` Deployment and the trial test hooks exist), and the `minio` Service still selects MinIO.
 #   - Runs the chart's helm test hooks: `seaweedfs-trial` (conformance, Polaris STS, Trino, pyiceberg) and
@@ -25,10 +28,21 @@ NS=${NS:-agentic-os}
 RELEASE=${RELEASE:-agentic-os}
 DEV_CONTEXT=${DEV_CONTEXT:-dmagosdev}
 REPORT=${1:-./seaweedfs-trial-$(date -u +%Y%m%dT%H%M%SZ).log}
-ctx=$(kubectl config current-context)
-[ "$ctx" != dmagenticos ] || { echo "REFUSED: this is the PRODUCTION context (dmagenticos). The trial runs on dev only." >&2; exit 2; }
-[ "$ctx" = "$DEV_CONTEXT" ] || { echo "REFUSED: current context is '$ctx', expected the dev cluster '$DEV_CONTEXT' (set DEV_CONTEXT to override)." >&2; exit 2; }
-k() { kubectl -n "$NS" "$@"; }
+PROD_CONTEXT=dmagenticos
+ctx=$DEV_CONTEXT
+[ "$ctx" != "$PROD_CONTEXT" ] || { echo "REFUSED: DEV_CONTEXT is the PRODUCTION context ($PROD_CONTEXT). The trial runs on dev only." >&2; exit 2; }
+server=$(kubectl config view -o jsonpath="{.clusters[?(@.name==\"$(kubectl config view -o jsonpath="{.contexts[?(@.name==\"$ctx\")].context.cluster}")\")].cluster.server}")
+[ -n "$server" ] || { echo "REFUSED: no context '$ctx' (or no API server for it) in the kubeconfig." >&2; exit 2; }
+host=$(printf '%s' "$server" | sed -E 's#^[a-z]+://##; s#[:/].*$##')
+case ".$host." in *".$PROD_CONTEXT."*) echo "REFUSED: context '$ctx' points at the production API server ($host)." >&2; exit 2 ;; esac
+if [ -n "${DEV_API_SERVER:-}" ]; then
+  [ "$server" = "$DEV_API_SERVER" ] || { echo "REFUSED: context '$ctx' API server is not DEV_API_SERVER." >&2; exit 2; }
+else
+  label=${DEV_API_HOST_LABEL:-dmagosdev}
+  case ".$host." in *".$label."*) ;; *) echo "REFUSED: context '$ctx' API server host does not carry the dev cluster label '$label' (set DEV_API_SERVER to pin it exactly)." >&2; exit 2 ;; esac
+fi
+k() { kubectl --context "$ctx" -n "$NS" "$@"; }
+h() { helm --kube-context "$ctx" "$@"; }
 exec > >(tee -a "$REPORT") 2>&1
 say() { printf '\n== %s (%s)\n' "$*" "$(date -u +%H:%M:%SZ)"; }
 
@@ -52,10 +66,10 @@ measure() { # measure <label>
 
 measure "before the trial"
 say "proofs: helm test seaweedfs-trial (conformance, Polaris STS, Trino, pyiceberg)"
-helm test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial --timeout 60m --logs
+h test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial --timeout 60m --logs
 measure "after the writes (growth)"
 say "cleanup: helm test seaweedfs-trial-cleanup (drop with purge, delete the trial catalog, empty the bucket)"
-helm test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial-cleanup --timeout 20m --logs
+h test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial-cleanup --timeout 20m --logs
 measure "after the deletes (garbage, before vacuum)"
 say "vacuum (weed shell volume.vacuum, threshold 0.01)"
 k exec deploy/seaweedfs -c seaweedfs -- sh -c 'printf "lock\nvolume.vacuum -garbageThreshold 0.01\nunlock\n" | weed shell -master=127.0.0.1:9333'
