@@ -427,7 +427,9 @@ if has_phase firewall; then
   want=$(printf '%s\n' "${RULES[@]}")
   have=$(cat "$R/etc/sovereign-os/ufw-rules.applied" 2>/dev/null || true)
   active=''
-  [ -n "$DRY_RUN" ] || { ufw status 2>/dev/null | grep -q '^Status: active' && active=1 || true; }
+  if [ -z "$DRY_RUN" ]; then
+    case $(ufw status 2>/dev/null || true) in *'Status: active'*) active=1 ;; esac
+  fi
   if [ -z "$DRY_RUN" ] && [ "$want" = "$have" ] && [ -n "$active" ]; then
     note "unchanged: ufw active with the same ${#RULES[@]} rules"
   else
@@ -600,8 +602,15 @@ EOF
   wait_for "the API server answers" "${KUBECTL[@]}" get --raw /readyz
   wait_for "the node is Ready" "${KUBECTL[@]}" wait --for=condition=Ready node --all --timeout=10s
   if [ -z "$DRY_RUN" ]; then
-    k3s secrets-encrypt status 2>/dev/null | grep -q 'Encryption Status: Enabled' \
-      || refuse "SECRETS_ENCRYPTION_OFF: k3s secrets-encrypt status does not say Enabled"
+    # Read into a variable first: `… | grep -q` under pipefail fails when grep closes the pipe early.
+    # Retried for the seconds right after a (re)start in which the status endpoint is not up yet.
+    enc='' t=0
+    until case $enc in *'Encryption Status: Enabled'*) true ;; *) false ;; esac; do
+      [ "$t" -le "$WAIT" ] || refuse "SECRETS_ENCRYPTION_OFF: k3s secrets-encrypt status says: $(printf '%s' "$enc" | head -3 | tr '\n' ' ')"
+      enc=$(k3s secrets-encrypt status 2>&1 || true)
+      case $enc in *'Encryption Status: Enabled'*) break ;; esac
+      t=$((t + SLEEP)); sleep "$SLEEP"
+    done
     note "ok: secrets encryption at rest enabled"
     pods=$("${KUBECTL[@]}" get nodes -o jsonpath='{.items[0].status.allocatable.pods}')
     [ "$pods" = 250 ] || refuse "MAX_PODS: the node allows $pods pods, not 250"
@@ -668,7 +677,7 @@ if has_phase addons; then
   HB=$R/usr/local/bin/helm
   if [ -n "$DRY_RUN" ]; then
     echo "   [dry-run] download https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz, refuse unless sha256 = $HELM_SHA256_AMD64, install to /usr/local/bin/helm"
-  elif [ -x "$HB" ] && "$HB" version --template '{{.Version}}' 2>/dev/null | grep -qx "$HELM_VERSION"; then
+  elif [ -x "$HB" ] && [ "$("$HB" version --template '{{.Version}}' 2>/dev/null || true)" = "$HELM_VERSION" ]; then
     note "unchanged /usr/local/bin/helm $HELM_VERSION"
   else
     tdir=$(mktemp -d)
