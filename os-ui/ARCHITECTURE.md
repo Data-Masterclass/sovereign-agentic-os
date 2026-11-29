@@ -907,7 +907,7 @@ identity (inside the same read-only promotion release the CTAS uses) whether the
 else). They are never collapsed. Missing stops the copy before anything runs (no OPA push, no DDL, no
 CTAS) with the coded `data.tableMissing` (`{layer}`), which the UI translates and MCP returns typed as
 `{code, reason, hint}`. The Data tab detail derives each built layer's state at read time
-(`laneLayerStates`, the owner's lane only) and offers Rebuild through the existing doors. The stored
+(`laneLayerStates`: a personal dataset's lane, as its owner; a governed dataset's domain copy keeps its `domainTableStale` probe) and offers Rebuild through the existing doors. The stored
 `built` flag is deliberately NOT rewritten by a probe: the prior-layer gates, lineage and version
 history read it, and an engine answer can be transient.
 
