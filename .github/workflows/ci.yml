@@ -275,6 +275,7 @@ jobs:
         run: |
           bash scripts/tests/release.test.sh
           bash scripts/tests/env-guard.test.sh
+          bash scripts/tests/k3s-node-bootstrap.test.sh
           bash scripts/tests/dev-bootstrap.test.sh
           bash scripts/tests/dev-reseed-lakehouse.test.sh
           bash scripts/tests/opa-strategy.test.sh
@@ -1428,6 +1429,76 @@ jobs:
       - name: Container logs (on failure)
         if: failure()
         run: for c in $(docker ps -a --format '{{.Names}}' | grep wp11-); do echo "== $c"; docker logs --tail 80 "$c" 2>&1; done
+
+  # The Hetzner target (docs/ops/install-hetzner.md): the k3s node bootstrap, the env guard and the
+  # hetzner-dev OpenTofu root, all OFFLINE. shellcheck on the scripts this target added (clean at every
+  # severity); `tofu fmt -check` + `validate`; a `plan -refresh=false` whose API endpoint is an unreachable
+  # local port, so not one request can reach Hetzner, and its negative twins (SSH open to the world, the
+  # backup in the server's location). The AX102 / CCX33 capacity budgets against the chart with each
+  # Hetzner profile. The real-k3s smoke of the bootstrap is .github/workflows/k3s-bootstrap-smoke.yml.
+  hetzner-target:
+    name: hetzner-target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: shellcheck (bootstrap, env guard, their test)
+        run: shellcheck -x scripts/bootstrap/k3s-node.sh scripts/lib/env-guard.sh scripts/tests/k3s-node-bootstrap.test.sh
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.12.3
+          tofu_wrapper: false
+      - name: tofu fmt + validate + offline plan (deploy/envs/hetzner-dev)
+        working-directory: deploy/envs/hetzner-dev
+        env:
+          # Every API call goes to a closed local port: nothing here can reach Hetzner.
+          HCLOUD_ENDPOINT: http://127.0.0.1:9/v1
+        run: |
+          set -euo pipefail
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false
+          tofu validate
+          echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOfflinePlanOnlyNotAKey ci' > "$RUNNER_TEMP/ci.pub"
+          export HCLOUD_TOKEN=$(printf 'x%.0s' $(seq 64))   # a 64-character placeholder, never a real token
+          tofu init -input=false -reconfigure -backend-config="path=$RUNNER_TEMP/hz.tfstate" >/dev/null
+          tofu plan -refresh=false -input=false -no-color -var ssh_public_key_path="$RUNNER_TEMP/ci.pub" \
+            -var 'ssh_allow_cidrs=["203.0.113.7/32"]' > "$RUNNER_TEMP/plan.txt"
+          grep -q 'Plan: 6 to add, 0 to change, 0 to destroy.' "$RUNNER_TEMP/plan.txt"
+          if grep -q '"6443"' "$RUNNER_TEMP/plan.txt"; then echo "the firewall plan opens 6443"; exit 1; fi
+          if tofu plan -refresh=false -input=false -no-color -var ssh_public_key_path="$RUNNER_TEMP/ci.pub" \
+               -var 'ssh_allow_cidrs=["0.0.0.0/0"]' > "$RUNNER_TEMP/neg1.txt" 2>&1; then echo "SSH open to the world was accepted"; exit 1; fi
+          if tofu plan -refresh=false -input=false -no-color -var ssh_public_key_path="$RUNNER_TEMP/ci.pub" \
+               -var 'ssh_allow_cidrs=["203.0.113.7/32"]' -var location=nbg1 -var backup_location=nbg1 > "$RUNNER_TEMP/neg2.txt" 2>&1; then echo "backup in the server's location was accepted"; exit 1; fi
+          grep -q BACKUP_SAME_LOCATION "$RUNNER_TEMP/neg2.txt"
+          echo "HETZNER_TOFU_OFFLINE_OK"
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - name: Install (os-ui, for js-yaml)
+        run: npm --prefix os-ui ci
+      - name: Setup Helm
+        uses: azure/setup-helm@fe7b79cd5ee1e45176fcad797de68ecaf3ca4814 # v4.2.0
+        with:
+          version: v3.16.3
+      - name: Resolve chart dependencies
+        run: bash scripts/lib/helm-deps.sh
+      # A test render: the dev profile carries no secrets in git, so the chart's default-secret guard is
+      # switched off for THIS render only (deploy.sh refuses the switch on a real deploy).
+      - name: Capacity budgets of the Hetzner nodes
+        run: |
+          set -euo pipefail
+          printf 'global:\n  allowChartDefaultSecrets: true\n' > "$RUNNER_TEMP/test-render.yaml"
+          CI=true node scripts/check-capacity.mjs --profile default --skip-schema-validation \
+            --budget charts/sovereign-agentic-os/capacity.hetzner-ccx33.yaml \
+            --values values.dev.yaml --values deploy/envs/hetzner-dev/values.hetzner-dev.yaml --values "$RUNNER_TEMP/test-render.yaml"
+          CI=true node scripts/check-capacity.mjs \
+            --budget charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml \
+            --values deploy/envs/hetzner-prod/values.hetzner-ax102.yaml
+          CI=true node scripts/check-capacity.mjs --profile default --skip-schema-validation \
+            --budget charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml \
+            --values values.dev.yaml --values deploy/envs/hetzner-prod/values.hetzner-ax102.yaml --values "$RUNNER_TEMP/test-render.yaml"
 
   helm-lint:
     name: helm-lint

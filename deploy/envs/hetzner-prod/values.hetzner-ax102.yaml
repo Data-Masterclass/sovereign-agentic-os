@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# The AX102 profile of HETZNER-PROD (docs/ops/install-hetzner.md). scripts/deploy.sh --env hetzner-prod
+# layers this file over the values derived from the live release on EVERY deploy (before
+# VALUES_OVERLAY), so the sizing lives in git and is gated by
+# charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml. Only what differs from STACKIT production
+# lives here: everything else (hosts, secrets, tabs, models) is the release's own.
+
+osUI:
+  worker:
+    # THE COURSE USE CASE (owner, 2026-11-29): 16 agent runs at once (the planned range is 12-16; STACKIT
+    # production runs 6). Estimate: 30-50 course participants working at the same time — an estimate to
+    # be confirmed by a load test on the node. The model provider's rate limits may cap first.
+    # Memory follows the measurement behind the chart default (docs/ops/2026-11-27-course-load-incident.md:
+    # ~395 MiB idle + ~100 MiB per running run): 16 slots ~ 2 GiB working set, so request 2Gi and allow 4Gi.
+    # The worker's agent_runs pool grows with the slots (10 + 2 per extra slot = 40 connections at 16):
+    # Postgres's max_connections must cover it — check `SHOW max_connections` on the first live run.
+    concurrency: 16
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits:   { cpu: "4",  memory: 4Gi }
+
+opensearch:
+  # vm.max_map_count is set on the host by scripts/bootstrap/k3s-node.sh (/etc/sysctl.d/90-sovereign-os.conf),
+  # so OpenSearch needs no privileged init container (as on dev: values.dev.yaml).
+  sysctlInit:
+    enabled: false

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# Copy to deploy/envs/hetzner-dev/terraform.tfvars (gitignored). No secrets here: the API token comes from
+# HCLOUD_TOKEN or hcloud_token_file.
+ssh_allow_cidrs   = ["203.0.113.7/32"] # the operator's fixed IP(s) — never 0.0.0.0/0
+hcloud_token_file = "~/.sovereign-os-secrets/hetzner/hcloud-token"
+
+# Defaults, shown for review:
+# location            = "fsn1"     # server (EU)
+# backup_location     = "nbg1"     # Velero bucket, MUST differ from location
+# server_type         = "ccx33"    # 8 dedicated vCPU / 32 GB
+# image               = "ubuntu-24.04"
+# ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+# network_ip_range    = "10.10.0.0/16"
+# dns_name            = "hz-dev.agentic.datamasterclass.com"

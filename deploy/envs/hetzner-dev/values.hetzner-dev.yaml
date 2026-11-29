@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# HETZNER-DEV overlay, layered by scripts/deploy.sh --env hetzner-dev after values.dev.yaml and the
+# private overlay (docs/ops/install-hetzner.md "Hetzner dev"). values.dev.yaml stays the ONE dev
+# profile; only what differs on the Hetzner Cloud CCX33 lives here.
+#
+# Its own hostnames, so hetzner-dev never answers on STACKIT dev's name while both exist. When STACKIT
+# dev is retired (stage D) this file can take dev.agentic.datamasterclass.com over.
+ingress:
+  hosts:
+    osUI: hz-dev.agentic.datamasterclass.com
+    langfuse: langfuse.hz-dev.agentic.datamasterclass.com
+osUI:
+  publicUrl: https://hz-dev.agentic.datamasterclass.com
+langfuse:
+  langfuse:
+    nextauth:
+      url: https://langfuse.hz-dev.agentic.datamasterclass.com/tools/langfuse
+opensearch:
+  # vm.max_map_count is set on the host by scripts/bootstrap/k3s-node.sh; values.dev.yaml already turns
+  # the init container off. Stated again so this overlay alone is true for a k3s node.
+  sysctlInit:
+    enabled: false

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+#
+# OPTIONAL Hetzner Cloud ingress mode: a Hetzner Load Balancer created by the Hetzner cloud
+# controller manager (scripts/bootstrap/k3s-node.sh --platform cloud --ingress-mode loadbalancer).
+# Layered AFTER ingress-nginx-values.yaml and ingress-nginx-values.hetzner.yaml; k3s-node.sh adds
+# --set controller.service.annotations."load-balancer\.hetzner\.cloud/location"=<server location>.
+# Not the default (hostPort is): it costs a Load Balancer (LB11) per month and adds a hop.
+#
+# The client source IP: a Hetzner LB terminates TCP, so nginx would see the LB's address and every
+# whitelist-source-range annotation of the OS would match the wrong IP. The PROXY protocol is
+# therefore switched on at BOTH ends (LB annotation + nginx `use-proxy-protocol`); they must be
+# changed together or every request fails.
+# Annotations: https://pkg.go.dev/github.com/hetznercloud/hcloud-cloud-controller-manager/internal/annotation
+controller:
+  hostPort:
+    enabled: false
+  service:
+    type: LoadBalancer
+    annotations:
+      load-balancer.hetzner.cloud/type: lb11
+      load-balancer.hetzner.cloud/use-private-ip: "true"
+      load-balancer.hetzner.cloud/uses-proxyprotocol: "true"
+  config:
+    use-proxy-protocol: "true"
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }

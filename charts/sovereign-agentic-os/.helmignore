@@ -18,3 +18,5 @@ values.secret.yaml
 capacity.yaml
 capacity.dev.yaml
 capacity.dev-m2i4.yaml
+capacity.hetzner-ccx33.yaml
+capacity.hetzner-ax102.yaml

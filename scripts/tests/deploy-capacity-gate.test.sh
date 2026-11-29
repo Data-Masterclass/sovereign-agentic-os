@@ -29,6 +29,8 @@ T=$TMP/tree
 mkdir -p "$T/scripts/lib" "$T/scripts/gateway" "$T/deploy" "$T/os-ui" "$T/charts"
 cp scripts/deploy.sh scripts/check-capacity.mjs "$T/scripts/"
 cp deploy/gateway-no-config-models.yaml "$T/deploy/"   # deploy.sh layers it on every deploy
+mkdir -p "$T/deploy/envs/hetzner-prod"
+cp deploy/envs/hetzner-prod/values.hetzner-ax102.yaml "$T/deploy/envs/hetzner-prod/"   # layered on every hetzner-prod deploy
 cp scripts/lib/*.py scripts/lib/*.sh "$T/scripts/lib/"
 cp -R charts/sovereign-agentic-os "$T/charts/"
 cp os-ui/package.json "$T/os-ui/"
@@ -46,6 +48,10 @@ echo "kubectl $*" >> "$FAKE_LOG"
 # The rotation drift guard lists the Secrets: none is managed by rotate-secrets.sh here.
 # apiserver-cidrs.py reads the pods: none carries an injected KUBERNETES_SERVICE_HOST here.
 case "$*" in *"get secrets -o json"*|*"get pods -o json"*) echo '{"items":[]}' ;; esac
+# The Hetzner target: the env marker, the node's instance-type label and Velero's BSL phase.
+case "$*" in *"get configmap sovereign-os-environment"*) printf '%s' "${FAKE_MARKER:-}" ;; esac
+case "$*" in *"get nodes"*) printf '%s' "${FAKE_FLAVOUR:-}" ;; esac
+case "$*" in *"backupstoragelocations"*) printf '%s' "${FAKE_BSL:-}" ;; esac
 # The gateway preflight execs scripts/gateway/gateway_live.py in the gateway pod: answer with a fixture.
 case "$*" in *" exec deploy/agentic-os-litellm "*) [ -n "${FAKE_GATEWAY_JSON:-}" ] && cat "$FAKE_GATEWAY_JSON" ;; esac
 # FAKE_LITELLM_GET=notfound|forbidden: how `get deploy agentic-os-litellm` fails (first install vs no access).
@@ -63,8 +69,8 @@ cat > "$BIN/helm" <<STUB
 case "\$*" in
   *" get values "*)   echo "helm get values" >> "\$FAKE_LOG"; cat "\$FAKE_LIVE_VALUES" ;;
   *" get manifest "*) echo "helm get manifest" >> "\$FAKE_LOG" ;;
-  *" history "*)      echo "[]" ;;
-  *" upgrade "*)      echo "helm upgrade" >> "\$FAKE_LOG" ;;
+  *" history "*)      echo "\${FAKE_HISTORY:-[]}" ;;
+  *" upgrade "*)      echo "helm upgrade \$*" >> "\$FAKE_LOG" ;;
   *)                  exec "$REAL_HELM" "\$@" ;;
 esac
 STUB
@@ -150,5 +156,65 @@ GW_PREFLIGHT='' FAKE_LITELLM_GET=forbidden deploy "$TMP/live-ok.yaml"
 rc_is "any other kubectl error stops the deploy (fail closed)" 1
 check "and names it" "GATEWAY_PREFLIGHT_UNREADABLE — kubectl get deploy agentic-os-litellm failed: Error from server (Forbidden)" "$out"
 absent "before helm upgrade" "helm upgrade" "$log"
+
+echo "== the Hetzner target: hetzner-prod (kind prod) on the AX102 budget"
+# deploy_hz <live-values> <args…> — deploy.sh --env hetzner-prod against the faked k3s node.
+deploy_hz() {
+  export FAKE_LOG=$TMP/calls.log FAKE_LIVE_VALUES=$1; shift
+  : > "$FAKE_LOG"
+  local work; work=$(mktemp -d "$TMP/work.XXXX")
+  out=$(cd "$T" && PATH="$BIN:$PATH" DEPLOY_REGISTRY_PROBE="$BIN/probe" IMAGE_REPO=registry.example.invalid/sovereign-os \
+        WORK="$work" GATEWAY_PREFLIGHT=skip FAKE_MARKER=${FAKE_MARKER-hetzner-prod} FAKE_FLAVOUR=${FAKE_FLAVOUR-ax102} \
+        bash scripts/deploy.sh --env hetzner-prod --from-registry 9.9.9-test "$@" 2>&1); rc=$?
+  log=$(cat "$FAKE_LOG")
+}
+FAKE_HISTORY='[{"revision": 7}]' deploy_hz "$TMP/live-ok.yaml"
+check "a hetzner-prod deploy with a release reaches helm upgrade" "helm upgrade" "$log"
+check "the guard accepts the marked node" "ENV_GUARD_OK env=hetzner-prod context=hzagenticos" "$out"
+check "the values come from the live release" "helm get values" "$log"
+check "the AX102 profile is layered" "layering deploy/envs/hetzner-prod/values.hetzner-ax102.yaml" "$out"
+check "the gate checks the node's flavour" "dev node flavour ax102 matches" "$out"
+check "the AX102 budget is used" "31000m CPU" "$out"
+check "the backup gate runs (kind prod)" "backup" "$log"
+check "the upgrade carries the AX102 profile" "values.hetzner-ax102.yaml" "$log"
+absent "no --install on an existing release" "--install" "$log"
+FAKE_HISTORY='[{"revision": 7}]' FAKE_FLAVOUR=ccx33 deploy_hz "$TMP/live-ok.yaml"
+rc_is "NEGATIVE TWIN: hetzner-prod on a node that is not an AX102 exits 1" 1
+check "named" "DEV_NODE_MISMATCH" "$out"
+absent "before the backup" "backup" "$log"
+FAKE_HISTORY='[{"revision": 7}]' FAKE_MARKER='' deploy_hz "$TMP/live-ok.yaml"
+rc_is "NEGATIVE TWIN: an unmarked node is never hetzner-prod" 1
+check "refused by the guard" "DEPLOY_REFUSED" "$out"
+absent "no helm call" "helm " "$log"
+FAKE_HISTORY='[{"revision": 7}]' FAKE_MARKER=dev deploy_hz "$TMP/live-ok.yaml"
+rc_is "NEGATIVE TWIN: a node marked dev is never hetzner-prod" 1
+
+echo "== hetzner-prod --first-install: once, from the exported base values, Velero ready"
+cp "$TMP/live-ok.yaml" "$TMP/base.yaml"
+FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+check "the first install reaches helm upgrade" "helm upgrade" "$log"
+check "it derives from the base values" "first install: deriving the values from $TMP/base.yaml" "$out"
+absent "not from a live release" "helm get values" "$log"
+check "it requires Velero instead of a backup" "velero/default: Available" "$out"
+absent "no backup is attempted (nothing exists yet)" "backup " "$log"
+check "helm installs" "upgrade --install --create-namespace" "$log"
+FAKE_BSL=Unavailable HETZNER_PROD_BASE_VALUES=$TMP/base.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: Velero not Available stops the first install" 1
+check "named" "VELERO_NOT_READY" "$out"
+absent "no helm upgrade" "helm upgrade" "$log"
+FAKE_HISTORY='[{"revision": 7}]' FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/base.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: --first-install on a node that has a release exits 1" 1
+check "named" "FIRST_INSTALL_REFUSED" "$out"
+FAKE_BSL=Available HETZNER_PROD_BASE_VALUES=$TMP/nonexistent.yaml deploy_hz "$TMP/live-ok.yaml" --first-install
+rc_is "NEGATIVE TWIN: no base values file exits 1" 1
+check "named" "HETZNER_PROD_BASE_VALUES_MISSING" "$out"
+out=$(cd "$T" && PATH="$BIN:$PATH" DEPLOY_REGISTRY_PROBE="$BIN/probe" bash scripts/deploy.sh --env prod --first-install --from-registry 9.9.9-test 2>&1); rc=$?
+rc_is "NEGATIVE TWIN: --first-install is refused for STACKIT prod" 2
+
+echo "== STACKIT production is unchanged by the Hetzner target"
+deploy "$TMP/live-ok.yaml"
+absent "no AX102 profile on STACKIT prod" "values.hetzner-ax102.yaml" "$out$log"
+absent "no flavour check on STACKIT prod" "dev node flavour" "$out"
+check "the STACKIT budget (capacity.yaml) is used" "7910m CPU" "$out"
 
 finish deploy-capacity-gate.test

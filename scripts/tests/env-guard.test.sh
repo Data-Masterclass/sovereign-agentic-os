@@ -176,5 +176,75 @@ rc_is "on the marked dev cluster the stub journeys are skipped, exit 0" 0
 check "with the reason in the report" "needs the kind-only scriptable model stub" "$(cat "$R/report.md")"
 check "and counted" "Journeys skipped: 2" "$(cat "$R/report.md")"
 
+echo "== the Hetzner target: hetzner-prod is never dev, and every env keeps its own cluster"
+HZP=https://127.0.0.1:16443 HZD=https://127.0.0.1:26443
+guard --env hetzner-prod --print-default-context; check "hetzner-prod -> hzagenticos" "hzagenticos" "$out"
+guard --env hetzner-dev --print-default-context;  check "hetzner-dev -> hzagosdev" "hzagosdev" "$out"
+guard --env hetzner-prod --print-kind; check "hetzner-prod is of the prod kind" "prod" "$out"
+guard --env hetzner-dev --print-kind;  check "hetzner-dev is of the dev kind" "dev" "$out"
+guard --env prod --print-kind;         check "prod stays prod" "prod" "$out"
+reset; kube dmagenticos "$PROD"; kube dmagosdev "$DEV" dev; kube hzagenticos "$HZP" hetzner-prod; kube hzagosdev "$HZD" hetzner-dev
+guard --env hetzner-prod --context hzagenticos
+rc_is "hetzner-prod with its context, marked hetzner-prod: accepted" 0
+check "it says so" "ENV_GUARD_OK env=hetzner-prod context=hzagenticos" "$out"
+guard --env dev --context hzagenticos
+rc_is "NEGATIVE TWIN: env dev on the hetzner-prod context is refused" 1
+check "by name" "env dev with the hetzner-prod context 'hzagenticos'" "$out"
+reset; kube hzagenticos "$HZP" hetzner-prod; kube sneaky "$HZP" dev
+guard --env dev --context sneaky
+rc_is "NEGATIVE TWIN: a renamed context on hetzner-prod's API server, even marked dev, is refused" 1
+check "by server" "points at the hetzner-prod API server" "$out"
+reset; kube other "$HZP" hetzner-prod
+guard --env dev --context other
+rc_is "NEGATIVE TWIN: a cluster marked hetzner-prod is never dev (marker rule)" 1
+guard --env hetzner-dev --context other
+rc_is "NEGATIVE TWIN: a cluster marked hetzner-prod is never hetzner-dev" 1
+guard --env prod --context other
+rc_is "NEGATIVE TWIN: a cluster marked hetzner-prod is not STACKIT prod" 1
+check "with the marker as the reason" "is marked environment=hetzner-prod" "$out"
+reset; kube hzagenticos "$HZP"
+guard --env hetzner-prod --context hzagenticos
+rc_is "NEGATIVE TWIN: an UNMARKED cluster is never hetzner-prod (stricter than STACKIT prod)" 1
+check "with the reason" "environment=hetzner-prod marker (found 'none')" "$out"
+reset; kube hzagenticos "$HZP" prod
+guard --env hetzner-prod --context hzagenticos
+rc_is "NEGATIVE TWIN: a cluster marked prod (STACKIT) is not hetzner-prod" 1
+reset; kube dmagenticos "$PROD"; kube hzagenticos "$HZP" hetzner-prod
+guard --env hetzner-prod --context dmagenticos
+rc_is "NEGATIVE TWIN: hetzner-prod with the STACKIT production context is refused" 1
+reset; kube hzagosdev "$HZD" hetzner-dev; kube hzagenticos "$HZP" hetzner-prod
+guard --env hetzner-dev --context hzagosdev
+rc_is "hetzner-dev with its context, marked hetzner-dev: accepted" 0
+guard --env hetzner-prod --context hzagosdev
+rc_is "NEGATIVE TWIN: hetzner-prod with the hetzner-dev context is refused" 1
+guard --env dev --context hzagosdev
+rc_is "NEGATIVE TWIN: STACKIT dev on the hetzner-dev cluster is refused" 1
+out=$(HETZNER_PROD_KUBE_CONTEXT=dmagosdev PATH="$BIN:$PATH" bash scripts/lib/env-guard.sh --env hetzner-prod --context dmagosdev 2>/dev/null); rc=$?
+rc_is "NEGATIVE TWIN: HETZNER_PROD_KUBE_CONTEXT set to the STACKIT dev name is refused" 1
+check "as a shared name" "share the context name 'dmagosdev'" "$out"
+
+echo "== deploy.sh, smoke-test.sh and rollback.sh: hetzner-prod gets the prod gates, never the dev path"
+reset; kube hzagenticos "$HZP"
+deploy env bash scripts/deploy.sh --env hetzner-prod --from-registry 9.9.9
+rc_is "NEGATIVE TWIN: deploy.sh --env hetzner-prod on an unmarked cluster exits 1" 1
+check "refused by the guard" "DEPLOY_REFUSED" "$out"
+absent "no helm call" "helm " "$log"
+reset; kube hzagenticos "$HZP" hetzner-prod
+deploy env HETZNER_PROD_KUBE_CONTEXT=hzagenticos DEV_KUBE_CONTEXT=hzagenticos bash scripts/deploy.sh --env dev --from-registry main-abc
+rc_is "NEGATIVE TWIN: a dev deploy pointed at the hetzner-prod context exits 1" 1
+absent "no helm call" "helm " "$log"
+deploy env bash scripts/deploy.sh --env hetzner-dev --first-install --from-registry main-abc
+rc_is "NEGATIVE TWIN: --first-install is refused for hetzner-dev" 2
+out=$(PATH="$BIN:$PATH" bash scripts/smoke-test.sh --env hetzner-prod 2>&1); rc=$?
+check "smoke-test.sh --env hetzner-prod passes the guard on the marked node (it goes on to the checks)" "hzagenticos" "$out"
+absent "and is not refused by it" "ENV_GUARD_REFUSED" "$out"
+reset; kube hzagenticos "$HZP"
+out=$(PATH="$BIN:$PATH" bash scripts/smoke-test.sh --env hetzner-prod 2>&1); rc=$?
+rc_is "NEGATIVE TWIN: smoke --env hetzner-prod on an unmarked cluster exits 1" 1
+: > "$FAKE_LOG"
+out=$(PATH="$BIN:$PATH" bash scripts/rollback.sh --env hetzner-prod 2>&1); rc=$?
+rc_is "NEGATIVE TWIN: rollback --env hetzner-prod on an unmarked cluster exits 1" 1
+absent "no helm rollback is run" "rollback" "$(cat "$FAKE_LOG")"
+
 finish env-guard.test.sh || exit 1
 echo "ENV_GUARD_TESTS_OK"

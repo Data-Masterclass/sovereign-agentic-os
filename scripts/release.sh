@@ -7,6 +7,19 @@
 #   ./scripts/release.sh [--env prod] [--dry-run] [--remote <name>] [--sha <sha>] [--no-dev-gate]
 #                        [--allow-unrecoverable-conn-key] <version>
 #   ./scripts/release.sh --env dev [--dry-run] [--remote <name>]       (no version: deploys main-<sha>)
+#   ./scripts/release.sh --env hetzner-prod [--first-install] [--dry-run] <version>
+#
+# --env hetzner-prod (docs/ops/install-hetzner.md) is a PRODUCTION release on the Hetzner AX102 with
+# exactly the prod gates: CI green on main, dev-green, the digest dev recorded, the tag, deploy.sh's
+# backup gate, the smoke test. Its kind is prod (scripts/lib/env-guard.sh --print-kind); nothing in
+# this script treats it as dev. THE DEV GATE until a Hetzner dev exists: dev.yml's job dev-green for
+# the SAME SHA — today that run deploys to and tests on STACKIT dev, so a hetzner-prod release gets
+# only a commit (and the digest) STACKIT dev passed. When hetzner-dev replaces STACKIT dev, dev.yml
+# deploys there and this gate follows without a change here. The capacity check (gate 4) also runs
+# against charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml. --first-install (hetzner-prod only,
+# once, while it has no release) is passed to deploy.sh; the gateway parity gate is skipped for it,
+# loudly, because no gateway exists yet — run it by hand before the cut-over (stage B).
+# --env hetzner-dev is the dev mode on the Hetzner Cloud dev node.
 #
 # --env prod (THE DEFAULT) is the production release below. --env dev runs gates 1, 3 and 4 and
 # then deploys the CI-built image main-<sha> of <remote>/main to the dev cluster and smoke-tests
@@ -80,6 +93,7 @@ DEV_GATE=1
 GATEWAY_PARITY=1
 PHASE=all
 DEV_DIGEST=''
+FIRST_INSTALL=''
 IMAGE_REPO=${IMAGE_REPO:-ghcr.io/data-masterclass/sovereign-os}
 while [ $# -gt 0 ]; do
   case $1 in
@@ -91,6 +105,7 @@ while [ $# -gt 0 ]; do
     --no-gateway-parity) GATEWAY_PARITY='' ;;
     --allow-unrecoverable-conn-key) export ALLOW_UNRECOVERABLE_CONN_KEY=1 ;;
     --phase)   PHASE=${2:?--phase needs all, check, promote or deploy}; shift ;;
+    --first-install) FIRST_INSTALL=1 ;;
     -h|--help) sed -n '7,8p' "$0" | sed 's/^# //'; exit 0 ;;
     -*)        echo "release.sh: unknown option $1" >&2; exit 2 ;;
     *)         [ -z "$VERSION" ] || { echo "release.sh: unexpected argument $1" >&2; exit 2; }
@@ -98,20 +113,23 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-case $ENV_NAME in dev|prod) ;; *) echo "release.sh: --env must be dev or prod" >&2; exit 2 ;; esac
+case $ENV_NAME in dev|prod|hetzner-dev|hetzner-prod) ;; *) echo "release.sh: --env must be dev, prod, hetzner-dev or hetzner-prod" >&2; exit 2 ;; esac
+# KIND (dev | prod) decides the gates; ENV_NAME names the cluster.
+KIND=$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --print-kind)
+[ -z "$FIRST_INSTALL" ] || [ "$ENV_NAME" = hetzner-prod ] || { echo "release.sh: --first-install is for --env hetzner-prod only" >&2; exit 2; }
 case $PHASE in all|check|promote|deploy) ;; *) echo "release.sh: --phase must be all, check, promote or deploy" >&2; exit 2 ;; esac
-if [ "$ENV_NAME" = dev ]; then
-  [ -z "$VERSION" ] || { echo "release.sh: --env dev takes no version (it deploys main-<sha>)" >&2; exit 2; }
+if [ "$KIND" = dev ]; then
+  [ -z "$VERSION" ] || { echo "release.sh: --env $ENV_NAME takes no version (it deploys main-<sha>)" >&2; exit 2; }
   VERSION=dev
 fi
 [ -n "$VERSION" ] || { sed -n '7,8p' "$0" | sed 's/^# //' >&2; exit 2; }
 
 export WORKFLOW_REPO=${RELEASE_REPO:-Data-Masterclass/sovereign-agentic-os}
-if [ "$ENV_NAME" = dev ]; then
-  CTX=${DEV_KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env dev --print-default-context)}
-else
-  CTX=${KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env prod --print-default-context)}
-fi
+case $ENV_NAME in
+  dev)  CTX=${DEV_KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env dev --print-default-context)} ;;
+  prod) CTX=${KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env prod --print-default-context)} ;;
+  *)    CTX=$(bash scripts/lib/env-guard.sh --env "$ENV_NAME" --print-default-context) ;;
+esac
 NS=${NS:-agentic-os}
 REL=${REL:-agentic-os}
 DEPLOY_SCRIPT=${DEPLOY_SCRIPT:-./scripts/deploy.sh}
@@ -123,13 +141,13 @@ say()  { printf '\n==> %s\n' "$*"; }
 stop() { echo "RELEASE_${VERSION}_STOPPED: $*${ROLLBACK_HINT:+ — $ROLLBACK_HINT}"; exit 1; }
 would(){ echo "   [dry-run] would $*"; }
 
-if [ "$ENV_NAME" = prod ]; then
+if [ "$KIND" = prod ]; then
   case $VERSION in
     *[!A-Za-z0-9._-]* | [!0-9]*) stop "'$VERSION' is not a version (expected e.g. 0.9.18)" ;;
   esac
 fi
 if [ -z "$DEV_GATE" ]; then
-  [ "$ENV_NAME" = prod ] || stop "--no-dev-gate applies to --env prod only"
+  [ "$ENV_NAME" = prod ] || stop "--no-dev-gate applies to --env prod only (hetzner-prod always needs the dev gate: STACKIT dev's green run for the same SHA)"
   if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
     stop "--no-dev-gate is refused in CI: a production release from a workflow needs a green dev run"
   fi
@@ -241,6 +259,12 @@ check_tree() {
   CI=true node scripts/check-capacity.mjs >/dev/null \
     || stop "node scripts/check-capacity.mjs fails — the chart does not fit the node budget; run it to see why"
   echo "   check-capacity: ok"
+  if [ "$ENV_NAME" = hetzner-prod ]; then
+    CI=true node scripts/check-capacity.mjs --budget charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml \
+      --values deploy/envs/hetzner-prod/values.hetzner-ax102.yaml >/dev/null \
+      || stop "the chart with the AX102 profile does not fit charts/sovereign-agentic-os/capacity.hetzner-ax102.yaml; run node scripts/check-capacity.mjs --budget … to see why"
+    echo "   check-capacity (AX102 budget, hetzner-prod): ok"
+  fi
   local strays
   strays=$(find os-ui \( -path '*/node_modules' -o -path '*/.next' \) -prune -o \( -name '* 2' -o -name '* 2.*' \) -print)
   [ -z "$strays" ] || stop "cloud-sync duplicates under os-ui/ (delete them): $(echo "$strays" | paste -sd, -)"
@@ -283,22 +307,22 @@ deploy() {
       echo "   os-ui already runs $VERSION — not deploying again"; return ;;
   esac
   if [ -n "$DRY_RUN" ]; then
-    would "run $DEPLOY_SCRIPT --env prod --from-registry $VERSION${VALUES_OVERLAY:+ (VALUES_OVERLAY=$VALUES_OVERLAY)}"
+    would "run $DEPLOY_SCRIPT --env $ENV_NAME${FIRST_INSTALL:+ --first-install} --from-registry $VERSION${VALUES_OVERLAY:+ (VALUES_OVERLAY=$VALUES_OVERLAY)}"
     return
   fi
   revision=$(helm --kube-context "$CTX" history "$REL" -n "$NS" --max 1 -o json 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1]["revision"])' 2>/dev/null || true)
   [ -z "$revision" ] || ROLLBACK_HINT="to go back: helm --kube-context $CTX rollback $REL $revision -n $NS (see docs/ops/releasing.md)"
   echo "   live before: ${image:-unknown}, Helm revision ${revision:-unknown}"
-  EXPECT_DIGEST=$DEV_DIGEST "$DEPLOY_SCRIPT" --env prod --from-registry "$VERSION" || stop "deploy.sh failed — read its output above"
+  EXPECT_DIGEST=$DEV_DIGEST "$DEPLOY_SCRIPT" --env "$ENV_NAME" ${FIRST_INSTALL:+--first-install} --from-registry "$VERSION" || stop "deploy.sh failed — read its output above"
 }
 
 deploy_dev() {
   local tag=main-$SHA
   say "deploy $tag to dev ($CTX)"
   VERSION=$tag
-  if [ -n "$DRY_RUN" ]; then would "run $DEPLOY_SCRIPT --env dev --from-registry $tag"; return; fi
-  "$DEPLOY_SCRIPT" --env dev --from-registry "$tag" || stop "deploy.sh --env dev failed — read its output above"
+  if [ -n "$DRY_RUN" ]; then would "run $DEPLOY_SCRIPT --env $ENV_NAME --from-registry $tag"; return; fi
+  "$DEPLOY_SCRIPT" --env "$ENV_NAME" --from-registry "$tag" || stop "deploy.sh --env $ENV_NAME failed — read its output above"
 }
 
 # 5b. Dev and production serve the same gateway models (models are created by hand in each LiteLLM; parity is
@@ -308,10 +332,16 @@ check_gateway_parity() {
   if [ -z "$GATEWAY_PARITY" ]; then
     echo "   !!! SKIPPED (--no-gateway-parity): dev and prod gateway catalogs were NOT compared by this release"; return
   fi
-  if [ -n "$DRY_RUN" ]; then would "run node scripts/check-gateway-parity-live.mjs"; return; fi
+  if [ -n "$FIRST_INSTALL" ]; then
+    echo "   !!! SKIPPED (--first-install): $ENV_NAME has no gateway yet. Create its models by hand, then run"
+    echo "   !!!   node scripts/check-gateway-parity-live.mjs --prod-env $ENV_NAME --prod-context $CTX   before the cut-over"; return
+  fi
+  local parity=()
+  [ "$ENV_NAME" = prod ] || parity=(--prod-env "$ENV_NAME" --prod-context "$CTX")
+  if [ -n "$DRY_RUN" ]; then would "run node scripts/check-gateway-parity-live.mjs${parity[*]:+ ${parity[*]}}"; return; fi
   local out rc
   set +e
-  out=$(node scripts/check-gateway-parity-live.mjs 2>&1); rc=$?
+  out=$(node scripts/check-gateway-parity-live.mjs ${parity[@]+"${parity[@]}"} 2>&1); rc=$?
   set -e
   printf '%s\n' "$out" | sed 's/^/   /'
   case $rc in
@@ -327,7 +357,7 @@ smoke() {
   "$SMOKE_SCRIPT" --env "$ENV_NAME" --expect-tag "$VERSION" || stop "the smoke test failed on the live release"
 }
 
-if [ "$ENV_NAME" = dev ]; then
+if [ "$KIND" = dev ]; then
   check_checkout
   check_ci
   check_tree

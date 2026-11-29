@@ -9,6 +9,16 @@
 #   (synthetic data; reset = reseed). The context is chosen BY THE ENV, never by the kubeconfig's
 #   current-context, and scripts/lib/env-guard.sh refuses a context that does not belong to the env.
 #
+#   The Hetzner target (docs/ops/install-hetzner.md) adds two envs of the SAME two kinds, so every
+#   dev/prod rule below applies to them unchanged (env-guard.sh --print-kind):
+#     --env hetzner-prod   kind prod: values derived from the live release, the backup gate. Adds
+#                          values.hetzner-ax102.yaml and gates against capacity.hetzner-ax102.yaml.
+#                          The ONE first install (no release yet) needs --first-install and a base
+#                          values file the owner exported from STACKIT production (HETZNER_PROD_BASE_VALUES).
+#     --env hetzner-dev    kind dev: values.dev.yaml + its own private overlay, gated against
+#                          capacity.hetzner-ccx33.yaml.
+#   STACKIT (--env dev / prod, or no --env) behaves exactly as before.
+#
 #   ./scripts/deploy.sh --from-registry 0.7.0     use a tag CI already built — no local Docker
 #                                                 (the supported path since 2026-11-19)
 #   ./scripts/deploy.sh 0.7.0                     build here, push, upgrade — needs push rights
@@ -52,6 +62,15 @@ usage: deploy.sh [--env dev|prod] [--from-registry] [--verify-only] [--help] <ve
                        production context, a prod deploy with the dev context, a "dev" cluster
                        without the environment=dev marker). KUBE_CONTEXT is a PROD override only.
 
+  --env hetzner-prod|hetzner-dev   the Hetzner target (k3s; docs/ops/install-hetzner.md). Contexts
+                       $HETZNER_PROD_KUBE_CONTEXT or hzagenticos / $HETZNER_DEV_KUBE_CONTEXT or hzagosdev.
+                       Same kinds as prod / dev; the cluster MUST carry its own marker.
+  --first-install      hetzner-prod only, and only while it has no release: install from
+                       HETZNER_PROD_BASE_VALUES (default ~/.sovereign-os-secrets/hetzner-prod/values.base.yaml,
+                       the STACKIT production values the owner exported) instead of the live release.
+                       There is nothing to back up yet, so instead of the backup the deploy requires
+                       Velero's BackupStorageLocation to be Available (the gate works from the next deploy).
+
   --from-registry      do NOT build or push. Verify <version> already exists in the registry,
                        read its digest from there, and upgrade. Needs no Docker daemon — use it
                        for a tag built by .github/workflows/build-images.yml.
@@ -87,7 +106,10 @@ environment
                             go ahead although the gateway preflight found referenced models with no
                             LiteLLM database row (they stop answering; printed loudly). Owner only.
   KUBE_CONTEXT NS REL WORK VALUES   as before (prod)
-  DEPLOY_ENV=dev|prod       same as --env
+  DEPLOY_ENV=<env>          same as --env (dev, prod, hetzner-dev, hetzner-prod)
+  HETZNER_DEV_PRIVATE_VALUES=<file>  hetzner-dev: the private overlay (default
+                            ~/.sovereign-os-secrets/hetzner-dev/values.dev.private.yaml)
+  HETZNER_PROD_BASE_VALUES=<file>    hetzner-prod --first-install: the base values (see --first-install)
   DEV_KUBE_CONTEXT=<ctx>    dev context (default dmagosdev)
   DEV_PRIVATE_VALUES=<file> dev: the private overlay (default
                             ~/.sovereign-os-secrets/dev/values.dev.private.yaml, written by
@@ -119,6 +141,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --from-registry) FROM_REGISTRY=1 ;;
     --env)           DEPLOY_ENV=${2:-}; shift ;;
+    --first-install) FIRST_INSTALL=1 ;;
     --verify-only)   VERIFY_ONLY=1; FROM_REGISTRY=1 ;;
     --allow-runner-downgrade) ALLOW_RUNNER_DOWNGRADE=1 ;;
     --allow-unrecoverable-conn-key) ALLOW_UNRECOVERABLE_CONN_KEY=1 ;;
@@ -136,8 +159,14 @@ DEPLOY_ENV=${DEPLOY_ENV:-prod}
 case $DEPLOY_ENV in
   prod) CTX=${KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env prod --print-default-context)} ;;
   dev)  CTX=${DEV_KUBE_CONTEXT:-$(bash scripts/lib/env-guard.sh --env dev --print-default-context)} ;;
-  *)    echo "deploy.sh: --env must be dev or prod (got '$DEPLOY_ENV')" >&2; exit 2 ;;
+  hetzner-dev|hetzner-prod) CTX=$(bash scripts/lib/env-guard.sh --env "$DEPLOY_ENV" --print-default-context) ;;
+  *)    echo "deploy.sh: --env must be dev, prod, hetzner-dev or hetzner-prod (got '$DEPLOY_ENV')" >&2; exit 2 ;;
 esac
+# KIND (dev | prod) decides every branch below; DEPLOY_ENV names the cluster (guard, record, smoke).
+KIND=$(bash scripts/lib/env-guard.sh --env "$DEPLOY_ENV" --print-kind)
+FIRST_INSTALL=${FIRST_INSTALL:-}
+[ -z "$FIRST_INSTALL" ] || [ "$DEPLOY_ENV" = hetzner-prod ] \
+  || { echo "deploy.sh: --first-install is for --env hetzner-prod only (STACKIT prod exists; dev installs on its own)" >&2; exit 2; }
 NS=${NS:-agentic-os}
 REL=${REL:-agentic-os}
 CHART=charts/sovereign-agentic-os
@@ -235,11 +264,15 @@ PY2
 }
 
 OVERLAY_ARGS=()
-if [ "$DEPLOY_ENV" = dev ]; then
+if [ "$KIND" = dev ]; then
   # DEV VALUES: the committed profile + the private overlay; never derived from a live release
   # (dev may not have one yet, and it must not inherit anything by accident).
   say "dev values: values.dev.yaml + the private overlay${DEV_MODEL:+ + values.dev.model-stub.yaml}"
-  PRIVATE=${DEV_PRIVATE_VALUES:-$HOME/.sovereign-os-secrets/dev/values.dev.private.yaml}
+  if [ "$DEPLOY_ENV" = hetzner-dev ]; then
+    PRIVATE=${HETZNER_DEV_PRIVATE_VALUES:-$HOME/.sovereign-os-secrets/hetzner-dev/values.dev.private.yaml}
+  else
+    PRIVATE=${DEV_PRIVATE_VALUES:-$HOME/.sovereign-os-secrets/dev/values.dev.private.yaml}
+  fi
   if [ "$PRIVATE" = cluster ]; then
     PRIVATE=$WORK/values.dev.private.yaml
     ( umask 077
@@ -250,11 +283,20 @@ if [ "$DEPLOY_ENV" = dev ]; then
   cp values.dev.yaml "$VALUES"
   OVERLAY_ARGS=(-f "$PRIVATE")
   [ "${DEV_MODEL:-}" != stub ] || OVERLAY_ARGS+=(-f values.dev.model-stub.yaml)
-  case ${DEV_NODE:-g2i8} in
-    g2i8) DEV_BUDGET=$CHART/capacity.dev.yaml ;;
-    m2i4) DEV_BUDGET=$CHART/capacity.dev-m2i4.yaml; OVERLAY_ARGS+=(-f values.dev.m2i4.yaml) ;;
-    *)    echo "deploy.sh: DEV_NODE must be g2i8 or m2i4" >&2; exit 2 ;;
-  esac
+  if [ "$DEPLOY_ENV" = hetzner-dev ]; then
+    # One node profile on Hetzner Cloud: the CCX33 (deploy/envs/hetzner-dev). Its overlay sets the
+    # hetzner-dev hostnames, so it never answers on STACKIT dev's name.
+    DEV_NODE=${DEV_NODE:-ccx33}
+    [ "$DEV_NODE" = ccx33 ] || { echo "deploy.sh: DEV_NODE must be ccx33 on hetzner-dev" >&2; exit 2; }
+    DEV_BUDGET=$CHART/capacity.hetzner-ccx33.yaml
+    OVERLAY_ARGS+=(-f deploy/envs/hetzner-dev/values.hetzner-dev.yaml)
+  else
+    case ${DEV_NODE:-g2i8} in
+      g2i8) DEV_BUDGET=$CHART/capacity.dev.yaml ;;
+      m2i4) DEV_BUDGET=$CHART/capacity.dev-m2i4.yaml; OVERLAY_ARGS+=(-f values.dev.m2i4.yaml) ;;
+      *)    echo "deploy.sh: DEV_NODE must be g2i8 or m2i4" >&2; exit 2 ;;
+    esac
+  fi
   if [ -n "${VALUES_OVERLAY:-}" ]; then
     [ -f "$VALUES_OVERLAY" ] || { echo "VALUES_OVERLAY_NOT_FOUND — $VALUES_OVERLAY is not a file" >&2; exit 2; }
     OVERLAY_ARGS+=(-f "$VALUES_OVERLAY")
@@ -263,12 +305,22 @@ if [ "$DEPLOY_ENV" = dev ]; then
   # prod path does not apply.
   IMAGE_REPO_GIVEN=1
 else
+if [ -n "$FIRST_INSTALL" ]; then
+  # HETZNER-PROD FIRST INSTALL (docs/ops/install-hetzner.md, stage A). Refused once a release
+  # exists: from then on the live release is the source of truth, as on STACKIT production.
+  [ -z "$REV_BEFORE" ] || { echo "FIRST_INSTALL_REFUSED — $DEPLOY_ENV already has release $REL (revision $REV_BEFORE); deploy without --first-install" >&2; exit 1; }
+  BASE=${HETZNER_PROD_BASE_VALUES:-$HOME/.sovereign-os-secrets/hetzner-prod/values.base.yaml}
+  [ -s "$BASE" ] || { echo "HETZNER_PROD_BASE_VALUES_MISSING — $BASE is missing or empty (export it from STACKIT production: docs/ops/install-hetzner.md, step P6)" >&2; exit 1; }
+  say "first install: deriving the values from $BASE (no live release yet)"
+  ( umask 077; cp "$BASE" "$WORK/live.yaml" )
+else
 kubectl --context "$CTX" -n "$NS" get deploy os-ui >/dev/null
 
 say "deriving the values file from the live release"
 # Keys the chart no longer defines (removed components) are dropped; everything
 # the operator set — ingress hosts, public URL, API keys, enabled tabs — is kept.
 helm --kube-context "$CTX" get values "$REL" -n "$NS" -o yaml > "$WORK/live.yaml"
+fi
 python3 - "$WORK/live.yaml" "$CHART/values.yaml" "$VALUES" <<'PY'
 import sys, yaml
 live = yaml.safe_load(open(sys.argv[1])) or {}
@@ -387,9 +439,18 @@ fi
 # them short of a hand-run `helm upgrade` that skips the backup gate. What the overlay sets
 # becomes part of the release: the next plain run derives it from there, so it is passed ONCE.
 # It appears in the "what the upgrade changes" list below before anything is applied.
+# HETZNER-PROD: the AX102's profile lives in git (deploy/envs/hetzner-prod/values.hetzner-ax102.yaml)
+# and is layered on EVERY hetzner-prod deploy, before VALUES_OVERLAY, so the release can never
+# silently drift from it. STACKIT production is not touched by this.
+HZ_PROD_VALUES=deploy/envs/hetzner-prod/values.hetzner-ax102.yaml
+if [ "$DEPLOY_ENV" = hetzner-prod ]; then
+  [ -f "$HZ_PROD_VALUES" ] || { echo "HETZNER_PROD_VALUES_MISSING — $HZ_PROD_VALUES is not a file" >&2; exit 2; }
+  OVERLAY_ARGS=(-f "$HZ_PROD_VALUES")
+  say "layering $HZ_PROD_VALUES (the AX102 profile) over the release values"
+fi
 if [ -n "${VALUES_OVERLAY:-}" ]; then
   [ -f "$VALUES_OVERLAY" ] || { echo "VALUES_OVERLAY_NOT_FOUND — $VALUES_OVERLAY is not a file" >&2; exit 2; }
-  OVERLAY_ARGS=(-f "$VALUES_OVERLAY")
+  OVERLAY_ARGS+=(-f "$VALUES_OVERLAY")
   say "layering VALUES_OVERLAY=$VALUES_OVERLAY over the release values"
 fi
 
@@ -400,7 +461,10 @@ fi
 # paths and non-plain values print as `(hidden)` (see scripts/lib/values-diff.py).
 say "which release values change, and which override the chart"
 # The diff shows VALUES_OVERLAY and the gateway file (layered below) as one overlay.
-python3 - "$WORK/diff-overlay.yaml" ${VALUES_OVERLAY:+"$VALUES_OVERLAY"} "$GATEWAY_CONFIG_MODELS" <<'PY'
+DIFF_FILES=()
+[ "$DEPLOY_ENV" != hetzner-prod ] || DIFF_FILES+=("$HZ_PROD_VALUES")
+[ -z "${VALUES_OVERLAY:-}" ] || DIFF_FILES+=("$VALUES_OVERLAY")
+python3 - "$WORK/diff-overlay.yaml" ${DIFF_FILES[@]+"${DIFF_FILES[@]}"} "$GATEWAY_CONFIG_MODELS" <<'PY'
 import sys, yaml
 def merge(a, b):
     if isinstance(a, dict) and isinstance(b, dict):
@@ -463,8 +527,8 @@ PY
 then exit 1; fi
 
 say "what the upgrade changes"
-if [ "$DEPLOY_ENV" = dev ] && [ -z "$REV_BEFORE" ]; then
-  : > "$WORK/before.yaml"   # first install on dev: nothing to compare with
+if [ -z "$REV_BEFORE" ] && { [ "$KIND" = dev ] || [ -n "$FIRST_INSTALL" ]; }; then
+  : > "$WORK/before.yaml"   # first install (dev, or hetzner-prod --first-install): nothing to compare with
 else
   helm --kube-context "$CTX" get manifest "$REL" -n "$NS" > "$WORK/before.yaml"
 fi
@@ -579,7 +643,9 @@ fi
 # deploy run by hand must not put more on the node than it can give. CI=true: a skip (no helm
 # dependencies, no js-yaml) stops the deploy too. Before the backup, so a refusal changes nothing.
 say "capacity gate: the values this upgrade applies must fit the node (scripts/check-capacity.mjs)"
-if [ "$DEPLOY_ENV" = dev ]; then
+if [ "$KIND" = dev ] || [ "$DEPLOY_ENV" = hetzner-prod ]; then
+  # hetzner-prod gates against the AX102's own budget, with the same flavour check as dev.
+  if [ "$DEPLOY_ENV" = hetzner-prod ]; then DEV_BUDGET=$CHART/capacity.hetzner-ax102.yaml; DEV_NODE=ax102; fi
   # The budget is only true for the node it describes: DEV_NODE must name the flavour the dev
   # node REALLY is (its node.kubernetes.io/instance-type label), or the gate checks the wrong box.
   want=$(sed -n 's/^  flavour: *//p' "$DEV_BUDGET" | head -1)
@@ -591,12 +657,16 @@ if [ "$DEPLOY_ENV" = dev ]; then
     [ "$f" = "$want" ] || { echo "DEV_NODE_MISMATCH — DEV_NODE=${DEV_NODE:-g2i8} expects $want, the dev node is $f; set DEV_NODE to match (docs/ops/dev-environment.md, Sizing)" >&2; exit 1; }
   done
   echo "   dev node flavour $have matches DEV_NODE=${DEV_NODE:-g2i8}"
-  CAPACITY_ARGS=(--budget "$DEV_BUDGET" -f "$VALUES" "${OVERLAY_ARGS[@]}")
+  if [ "$KIND" = dev ]; then
+    CAPACITY_ARGS=(--budget "$DEV_BUDGET" -f "$VALUES" "${OVERLAY_ARGS[@]}")
+  else
+    CAPACITY_ARGS=(--budget "$DEV_BUDGET" -f "$VALUES" "${OVERLAY_ARGS[@]}" -f "$GATEWAY_CONFIG_MODELS")
+  fi
 else
   CAPACITY_ARGS=(-f "$VALUES" ${VALUES_OVERLAY:+-f "$VALUES_OVERLAY"} -f "$GATEWAY_CONFIG_MODELS")
 fi
 if CI=true node scripts/check-capacity.mjs --profile default --skip-schema-validation "${CAPACITY_ARGS[@]}" > "$WORK/capacity.txt" 2>&1; then
-  grep -E 'percent of allocatable|check-capacity: ok' "$WORK/capacity.txt" | sed 's/^ */   /'
+  grep -E 'node allocatable|percent of allocatable|check-capacity: ok' "$WORK/capacity.txt" | sed 's/^ */   /'
 else
   sed 's/^/   /' "$WORK/capacity.txt" | grep -vE '^   +(Deployment|StatefulSet|DaemonSet|ReplicaSet|Pod)/' >&2
   echo "CAPACITY_GATE_FAILED — the values this deploy applies do not fit the node budget in $CHART/capacity.yaml; nothing was changed" >&2
@@ -620,7 +690,7 @@ elif ! gw_err=$(kubectl --context "$CTX" -n "$NS" get deploy "$REL-litellm" -o n
 else
   say "gateway preflight: every referenced model has a LiteLLM database row"
   set +e
-  GATEWAY_SKIP_ENV_GUARD=1 DEV_KUBECONFIG= PROD_KUBECONFIG= NS="$NS" REL="$REL" node scripts/gateway/preflight-db-models.mjs --env "$DEPLOY_ENV" --context "$CTX"
+  GATEWAY_SKIP_ENV_GUARD=1 DEV_KUBECONFIG= PROD_KUBECONFIG= NS="$NS" REL="$REL" node scripts/gateway/preflight-db-models.mjs --env "$KIND" --context "$CTX"
   gw_rc=$?
   set -e
   if [ "$gw_rc" -ne 0 ]; then
@@ -633,8 +703,16 @@ else
   fi
 fi
 
-if [ "$DEPLOY_ENV" = dev ]; then
+if [ "$KIND" = dev ]; then
   say "no pre-upgrade backup on dev: synthetic data only, a reset reseeds it (docs/ops/dev-environment.md)"
+elif [ -n "$FIRST_INSTALL" ]; then
+  # Nothing exists to back up (no release, refused above otherwise), and the pg-dump CronJob the gate
+  # runs is rendered BY this install. What must already work is the off-site target, so the backup
+  # gate holds from the very next deploy: Velero's BackupStorageLocation must be Available.
+  say "first install: no data to back up yet — Velero's BackupStorageLocation must be Available instead"
+  bsl=$(kubectl --context "$CTX" -n velero get backupstoragelocations.velero.io default -o jsonpath='{.status.phase}' 2>/dev/null || true)
+  [ "$bsl" = Available ] || { echo "VELERO_NOT_READY — BackupStorageLocation velero/default is '${bsl:-missing}', not Available (scripts/bootstrap/k3s-node.sh installs it); nothing was changed" >&2; exit 1; }
+  echo "   velero/default: Available"
 else
 say "pre-upgrade backup (standing rule — aborts the deploy if it fails)"
 # pre-upgrade-backup.sh uses the AMBIENT kubectl context. It gets a kubeconfig of its own that
@@ -717,7 +795,8 @@ REPO_SET=()
 [ -z "$IMAGE_REPO_GIVEN" ] || REPO_SET=(--set "osUI.image.repository=$IMAGE_REPO/os-ui")
 [ ${#REPO_SET[@]} -eq 0 ] || say "overriding osUI.image.repository=$IMAGE_REPO/os-ui (IMAGE_REPO)"
 INSTALL_ARGS=()
-[ "$DEPLOY_ENV" != dev ] || INSTALL_ARGS=(--install --create-namespace)
+[ "$KIND" != dev ] || INSTALL_ARGS=(--install --create-namespace)
+[ -z "$FIRST_INSTALL" ] || INSTALL_ARGS=(--install --create-namespace)
 helm --kube-context "$CTX" upgrade "${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}" "$REL" "$CHART" -n "$NS" -f "$VALUES" "${OVERLAY_ARGS[@]+"${OVERLAY_ARGS[@]}"}" \
   --set osUI.image.tag="$VERSION@$DIGEST" "${REPO_SET[@]+"${REPO_SET[@]}"}" "${CAP_SET[@]+"${CAP_SET[@]}"}" \
   --force-conflicts --skip-schema-validation --timeout 20m

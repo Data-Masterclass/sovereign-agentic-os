@@ -410,5 +410,34 @@ check "it smoke-tests dev" "smoke --env dev --expect-tag main-$SHA" "$(cat "$FAK
 holds "it pushes no tag" [ -z "$(git -C "$TMP/case/public.git" tag)" ]
 release --env dev 1.0.0; rc_is "--env dev with a version is a usage error" 2
 
+echo "== --env hetzner-prod: the production gates, the STACKIT dev gate, never the dev mode"
+new_checkout; green_ci
+git -C "$OP" reset -q --hard HEAD
+release --env hetzner-prod --first-install --dry-run 1.0.0
+rc_is "a hetzner-prod dry run exits 0" 0
+check "it would deploy to hetzner-prod, first install" "would run deploy.sh --env hetzner-prod --first-install --from-registry 1.0.0" "$out"
+check "it would smoke-test hetzner-prod" "would run smoke.sh --env hetzner-prod --expect-tag 1.0.0" "$out"
+check "the dev gate is dev.yml's green run (STACKIT dev, same SHA)" "dev tested" "$out"
+check "the AX102 capacity budget is checked too" "check-capacity (AX102 budget, hetzner-prod): ok" "$out"
+check "the parity gate is skipped loudly on the first install" "SKIPPED (--first-install)" "$out"
+holds "it pushes no tag" [ -z "$(remote_tag 1.0.0)" ]
+new_checkout; ci_only
+release --env hetzner-prod 1.0.1
+check "NEGATIVE TWIN: without a green dev run, hetzner-prod is refused" "NOT_GREEN_ON_DEV" "$out"
+absent "and nothing is deployed" "deploy " "$(cat "$FAKE_LOG")"
+new_checkout; ci_only
+out=$(cd "$OP" && env -u CI -u GITHUB_ACTIONS PATH="$BIN:$PATH" WORKFLOW_POLL_SECONDS=0 RELEASE_CI_WAIT_MINUTES=0 \
+      RELEASE_BUILD_WAIT_MINUTES=0 DEPLOY_SCRIPT=deploy.sh SMOKE_SCRIPT=smoke.sh \
+      bash scripts/release.sh --env hetzner-prod --no-dev-gate 1.0.2 2>&1); rc=$?
+rc_is "NEGATIVE TWIN: --no-dev-gate is refused for hetzner-prod, even locally" 1
+check "with the reason" "hetzner-prod always needs the dev gate" "$out"
+release --env prod --first-install 1.0.3; rc_is "NEGATIVE TWIN: --first-install with STACKIT prod is a usage error" 2
+release --env hetzner-dev 1.0.4; rc_is "hetzner-dev is of the dev kind: a version is a usage error" 2
+new_checkout; green_ci; green_build 1.1.0
+release --env hetzner-prod 1.1.0
+check "a real hetzner-prod release deploys there" "deploy --env hetzner-prod --from-registry 1.1.0" "$(cat "$FAKE_LOG")"
+check "and smoke-tests there" "smoke --env hetzner-prod --expect-tag 1.1.0" "$(cat "$FAKE_LOG")"
+absent "never with the dev env" "deploy --env dev" "$(cat "$FAKE_LOG")"
+
 finish release.test.sh || exit 1
 echo "RELEASE_TESTS_OK"
