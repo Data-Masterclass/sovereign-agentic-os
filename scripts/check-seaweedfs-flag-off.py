@@ -105,6 +105,11 @@ try:
         a_args, b_args = [], []
         if ov:
             a_args = ["-f", os.path.join(ROOT, ov)]
+            if label == "dev":
+                # values.dev.yaml turns the trial ON (owner, 2026-11-29); this case proves the switch
+                # is inert when OFF, so force it off here. The positive twin below uses the committed
+                # dev values as they are.
+                a_args += ["--set", "objectStorage.seaweedfs.enabled=false", "--set", "objectStorage.seaweedfs.trial.enabled=false"]
             stext, _ = strip_seaweedfs(open(os.path.join(ROOT, ov)).read())
             sp = os.path.join(tmp, f"stripped-{ov}")
             open(sp, "w").write(stext)
@@ -123,9 +128,9 @@ try:
                 problems.append(f"[{label}] {k} is not identical with the switch off")
         print(f"{TAG}: [{label}] {len(a)} objects compared with the seaweedfs keys removed")
 
-    off = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml")])
-    on = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml"), "--set", "objectStorage.seaweedfs.enabled=true",
-                        "--set", "objectStorage.seaweedfs.trial.enabled=true"])
+    off = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml"), "--set", "objectStorage.seaweedfs.enabled=false",
+                         "--set", "objectStorage.seaweedfs.trial.enabled=false"])
+    on = render(CHART, ["-f", os.path.join(ROOT, "values.dev.yaml")])  # the committed dev values: switch and trial ON
     for need in ("Deployment/agentic-os/seaweedfs", "Service/agentic-os/object-store", "Job/agentic-os/seaweedfs-trial",
                  "NetworkPolicy/agentic-os/seaweedfs-allow-callers"):
         if need not in on:
