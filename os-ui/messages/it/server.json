@@ -269,7 +269,8 @@
       "nothingToPublish": "Niente da pubblicare: costruisci prima una versione argento o oro"
     },
     "tableMissing": "Nel catalogo manca la tabella {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} di questo dataset. Ricostruisci il livello {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} per ripristinarla.",
-    "tableAccessDenied": "Non hai accesso in lettura alla tabella {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} di questo dataset. Chiedi l’accesso al proprietario o a un Domain admin."
+    "tableAccessDenied": "Non hai accesso in lettura alla tabella {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} di questo dataset. Chiedi l’accesso al proprietario o a un Domain admin.",
+    "domainCopyMissing": "Nel catalogo manca la copia condivisa di dominio della tabella {layer, select, bronze {bronze} silver {argento} gold {oro} other {{layer}}} di questo dataset. Rimaterializzala per ripristinarla."
   },
   "query": {
     "missingSql": "SQL mancante"

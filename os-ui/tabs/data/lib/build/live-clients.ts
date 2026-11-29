@@ -250,7 +250,16 @@ export async function probeSourcePresence(
   releaseSchema: string,
   run: typeof queryRun = queryRun,
 ): Promise<TablePresence> {
-  if (releaseSchema) await pushPromoteRelease(releaseSchema, identity.principal, fqn);
+  if (releaseSchema) {
+    // The release must be IN PLACE before the probe: without it a non-owner's read of the owner's
+    // lane is refused, and that refusal would read as `denied`, about a table we never got to ask
+    // about. A release that was not written is a platform fault: `error`, with OPA's own detail.
+    const r = await publishOpa({ kind: 'data', path: `governance/releases/${releaseSchema}`, value: { reader: identity.principal, fqn, at: new Date().toISOString() } });
+    if (!r.ok) {
+      console.error(`[os-ui] promote release for ${releaseSchema} not written to OPA — ${r.detail}`);
+      return { state: 'error', fqn, detail: `the read release for ${releaseSchema} could not be written to OPA (${r.detail}), so the source table could not be checked` };
+    }
+  }
   try {
     return await probeTablePresence(fqn, (sql) => run(sql, identity.principal, routeForTable(fqn, 'data-publish', identity.domains)));
   } finally {

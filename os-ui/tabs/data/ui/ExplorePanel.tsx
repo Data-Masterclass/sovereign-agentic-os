@@ -27,6 +27,8 @@ type Profile = {
   reason?: string;
   /** Set when the version's table is `missing` from the catalog or `denied` to this reader. */
   layerState?: 'missing' | 'denied';
+  /** Which table is missing: the owner's `lane` (rebuild the layer) or the governed `domain` copy (re-materialize). */
+  target?: 'lane' | 'domain';
   code?: string;
   params?: Record<string, string>;
   layer?: Layer;
@@ -78,12 +80,14 @@ function NullBar({ pct }: { pct: number }) {
  * preview. Every number comes back through the governed read path, so it is already
  * scoped + masked to what the viewer is allowed to see. No machinery on show.
  */
-export default function ExplorePanel({ datasetId, builtLayers, showPreview = true, onRebuild }: {
+export default function ExplorePanel({ datasetId, builtLayers, showPreview = true, onRebuild, onRematerialize }: {
   datasetId: string;
   builtLayers: Layer[];
   showPreview?: boolean;
   /** Rebuild a layer whose table is missing from the catalog (the builder's existing build door). */
   onRebuild?: (layer: Layer) => void;
+  /** Re-materialize a governed dataset's missing domain copy (the existing repair door). */
+  onRematerialize?: () => void;
 }) {
   const t = useTranslations('data');
   const serverMsg = useServerMessage();
@@ -167,9 +171,14 @@ export default function ExplorePanel({ datasetId, builtLayers, showPreview = tru
       {profile && !profile.available ? (
         <p className="hint" style={{ marginTop: 14 }}>
           {serverMsg(profile, t('explore.nothingYet'), 'reason')}
-          {profile.layerState === 'missing' && profile.layer && onRebuild ? (
+          {profile.layerState === 'missing' && profile.target !== 'domain' && profile.layer && onRebuild ? (
             <button type="button" className="btn sm" style={{ marginLeft: 10 }} onClick={() => onRebuild(profile.layer as Layer)}>
               {t('tableMissing.rebuild', { layer: profile.layer })}
+            </button>
+          ) : null}
+          {profile.layerState === 'missing' && profile.target === 'domain' && onRematerialize ? (
+            <button type="button" className="btn sm" style={{ marginLeft: 10 }} onClick={onRematerialize}>
+              {t('builder.about.remat')}
             </button>
           ) : null}
         </p>

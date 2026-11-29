@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@core/kernel/auth';
 import { apiError, errorResponse } from '@core/kernel/route-server';
-import { errorBody, errorBodyOf } from '@core/kernel/server-message';
+import { errorBodyOf } from '@core/kernel/server-message';
 import { decide, ensureHydrated, getApproval, listApprovals } from '@core/policy/approvals';
 import { canApprove, canSee, roleLabel } from '@core/policy/roles';
 import { guardAppIntent } from '@core/kernel/app-intent';
@@ -18,7 +18,7 @@ import {
   type CertificationRequest,
 } from '@tabs/data/lib/store';
 import { publishPromotionLive } from '@tabs/data/lib/publish-server';
-import { TABLE_DENIED_CODE } from '@tabs/data/lib/table-presence';
+import { publishRefusalReply } from '@core/policy/effects';
 import { applyApprovedFilePromotion, type FilePromotionRequest } from '@tabs/files/lib/store';
 import { reindexById } from '@tabs/files/lib/pipeline-server';
 import { roleAtLeast } from '@core/kernel/session';
@@ -120,7 +120,8 @@ export async function POST(req: Request) {
       if (!out.ok) {
         // Refused before it ran (the source layer table is missing / unreadable): the coded
         // message, in the reader's language — the request stays pending.
-        if (out.code) return NextResponse.json(errorBody(out.error, out.code, out.params), { status: out.code === TABLE_DENIED_CODE ? 403 : 409 });
+        const refusal = publishRefusalReply({ ok: false, fqn: out.fqn, error: out.error, code: out.code, params: out.params });
+        if (refusal) return NextResponse.json(refusal.body, { status: refusal.status });
         return NextResponse.json({ error: `Physical publish failed (tier unchanged): ${out.error}` }, { status: 502 });
       }
       applied = `Published “${out.dataset.name}” → ${out.fqn} (${out.mode}) — a ${out.dataset.visibility} data asset in Trino.`;

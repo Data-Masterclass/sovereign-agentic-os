@@ -269,7 +269,8 @@
       "nothingToPublish": "Rien à publier — construis d’abord une version argent ou or"
     },
     "tableMissing": "La table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données est absente du catalogue. Reconstruis la couche {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} pour la rétablir.",
-    "tableAccessDenied": "Tu n’as pas accès en lecture à la table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données. Demande l’accès à son propriétaire ou à un admin de domaine."
+    "tableAccessDenied": "Tu n’as pas accès en lecture à la table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données. Demande l’accès à son propriétaire ou à un admin de domaine.",
+    "domainCopyMissing": "La copie partagée de domaine de la table {layer, select, bronze {bronze} silver {argent} gold {or} other {{layer}}} de ce jeu de données est absente du catalogue. Rematérialise-la pour la rétablir."
   },
   "query": {
     "missingSql": "SQL manquant"

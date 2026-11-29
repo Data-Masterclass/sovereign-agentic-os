@@ -269,7 +269,8 @@
       "nothingToPublish": "Nichts zu veröffentlichen – baue zuerst eine Silber- oder Gold-Version"
     },
     "tableMissing": "Die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes fehlt im Katalog. Baue die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Schicht neu, um sie wiederherzustellen.",
-    "tableAccessDenied": "Du hast keinen Lesezugriff auf die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes. Bitte den Eigentümer oder einen Domänen-Admin um Zugriff."
+    "tableAccessDenied": "Du hast keinen Lesezugriff auf die {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes. Bitte den Eigentümer oder einen Domänen-Admin um Zugriff.",
+    "domainCopyMissing": "Die geteilte Domänen-Kopie der {layer, select, bronze {Bronze} silver {Silber} gold {Gold} other {{layer}}}-Tabelle dieses Datensatzes fehlt im Katalog. Materialisiere sie neu, um sie wiederherzustellen."
   },
   "query": {
     "missingSql": "SQL fehlt"

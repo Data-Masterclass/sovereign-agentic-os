@@ -128,6 +128,36 @@ export function refusalForError(
   return null;
 }
 
+/** The coded message of a GOVERNED dataset whose shared DOMAIN copy is gone (`server.data.domainCopyMissing`):
+ *  the fix is re-materializing the domain copy from the owner's lane, not rebuilding a layer. */
+export const DOMAIN_COPY_MISSING_CODE = 'data.domainCopyMissing';
+
+/** The English sentence of {@link DOMAIN_COPY_MISSING_CODE} — equal to `server.data.domainCopyMissing` in `en`. */
+export function domainCopyMissingEnglish(layer: Layer): string {
+  return `The shared domain copy of the ${layer} table of this dataset is missing in the catalog. Re-materialize it to restore it.`;
+}
+
+/**
+ * The refusal for a failed read of the table a VIEW resolves to (the profile route). A personal
+ * dataset reads its owner's lane: missing ⇒ "rebuild the layer". A governed dataset reads its
+ * DOMAIN copy: missing ⇒ "re-materialize the domain copy" (`target: 'domain'`). A connected
+ * dataset's table is someone else's: never offered a rebuild, so it keeps the engine's message.
+ */
+export function viewRefusalForError(
+  err: unknown,
+  fqn: string,
+  layer: Layer,
+  d: { tier: string; connected?: unknown },
+): { state: 'missing' | 'denied'; target: 'lane' | 'domain'; error: string; code: string; params: { layer: Layer } } | null {
+  if (d.connected) return null;
+  const r = refusalForError(err, fqn, layer);
+  if (!r) return null;
+  if (r.state === 'missing' && d.tier !== 'dataset') {
+    return { state: 'missing', target: 'domain', error: domainCopyMissingEnglish(layer), code: DOMAIN_COPY_MISSING_CODE, params: { layer } };
+  }
+  return { ...r, target: d.tier !== 'dataset' ? 'domain' : 'lane' };
+}
+
 /** A thrown, coded refusal for a missing layer table (409: the dataset's state does not allow the act). */
 export type TableMissingError = CodedError & { layer: Layer; fqn: string };
 
@@ -186,4 +216,84 @@ export function rebuildActionFor(
 ): 'passThrough' | 'editor' {
   if (layer !== 'bronze' && versions[layer]?.passThrough) return 'passThrough';
   return 'editor';
+}
+
+/**
+ * Resolve `p`, or `fallback` once `ms` have passed — the caller's wait is bounded, the work is
+ * not cancelled (a governed read is bounded by the query-tool's own run-time limit). The detail
+ * read uses it so an opened dataset never waits on a slow engine; the fallback must be the honest
+ * "unknown" of that caller (no layer state; "not missing" for the domain-copy flag).
+ */
+export async function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  try {
+    return await Promise.race([p, late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** One cached lane answer: what the engine said about `<dataset>:<layer>:<updatedAt>`, and when. */
+export type LaneStateCache = Map<string, { state: LayerTableState; at: number }>;
+
+/** How long a lane answer is reused (a rebuild changes `updatedAt`, which is part of the key). */
+export const LANE_STATE_TTL_MS = 30_000;
+/** The detail read's overall wait for the lane probes (reachability + every layer). */
+export const LANE_STATE_DEADLINE_MS = 2_500;
+
+export type LaneStateDeps = {
+  /** Is the governed query path reachable at all? (No: no state is claimed.) */
+  reachable: () => Promise<boolean>;
+  /** The governed probes, AS the owner, of the given layer FQNs. */
+  probe: (fqns: Partial<Record<Layer, string>>) => Promise<Partial<Record<Layer, TablePresence>>>;
+  cache: LaneStateCache;
+  now?: () => number;
+  deadlineMs?: number;
+  ttlMs?: number;
+};
+
+/**
+ * READ-TIME state of a PERSONAL dataset's built layers, for its OWNER: `{ layer: state }` from
+ * the engine (via `deps.probe`), derived and never written back. `{}` (unknown, never "missing")
+ * for anyone else, a governed or connected dataset, nothing built, an unreachable engine or a
+ * probe that misses the deadline. `present` / `missing` / `denied` answers are cached per
+ * dataset + layer + `updatedAt` for a short TTL; an `error` is never cached.
+ */
+export async function laneLayerStatesWith(
+  d: {
+    id: string;
+    owner: string;
+    tier: string;
+    connected?: unknown;
+    versions: Record<Layer, { built: boolean; updatedAt?: string | null }>;
+  },
+  user: { id: string },
+  fqnOf: (layer: Layer) => string,
+  deps: LaneStateDeps,
+): Promise<Partial<Record<Layer, LayerTableState>>> {
+  if (d.connected || d.tier !== 'dataset' || user.id !== d.owner) return {};
+  const now = deps.now ?? Date.now;
+  const ttl = deps.ttlMs ?? LANE_STATE_TTL_MS;
+  const key = (l: Layer) => `${d.id}:${l}:${d.versions[l].updatedAt ?? ''}`;
+  const out: Partial<Record<Layer, LayerTableState>> = {};
+  const toProbe: Partial<Record<Layer, string>> = {};
+  for (const layer of ['bronze', 'silver', 'gold'] as Layer[]) {
+    if (!d.versions[layer].built) continue;
+    const hit = deps.cache.get(key(layer));
+    if (hit && now() - hit.at < ttl) out[layer] = hit.state;
+    else toProbe[layer] = fqnOf(layer);
+  }
+  if (Object.keys(toProbe).length === 0) return out;
+  const probed = await withDeadline(
+    (async () => ((await deps.reachable()) ? deps.probe(toProbe) : null))(),
+    deps.deadlineMs ?? LANE_STATE_DEADLINE_MS,
+    null,
+  );
+  if (!probed) return out; // unreachable or too slow: the unprobed layers stay unknown
+  for (const [layer, p] of Object.entries(probed) as [Layer, TablePresence][]) {
+    out[layer] = p.state;
+    if (p.state !== 'error') deps.cache.set(key(layer), { state: p.state, at: now() });
+  }
+  return out;
 }

@@ -26,6 +26,8 @@ import { transitionDashboard } from '@tabs/dashboards/lib/store';
 import { promoteSystem } from '@tabs/agents/lib/store';
 import { runWithPromotion } from '@core/infra/git-promote';
 import { authorize, workflowWriteTestGate, workflowWriteDecision } from '@core/infra/governed';
+import { TABLE_DENIED_CODE } from '@core/mcp/trino-sql-error';
+import { errorBody, type ServerParams } from '@core/kernel/server-message';
 
 /**
  * The approval-IS-an-action executor (governance-golden-path.md key principle).
@@ -62,6 +64,23 @@ export type EffectResult = {
  *  the `dataset_promote` publish needs the REAL role + domains so the CTAS identity
  *  is the approver's, never a synthesized one. */
 export type EffectApprover = string | { id: string; role: Principal['role']; domains: string[] };
+
+/**
+ * The HTTP reply of a dataset publish REFUSED before it ran (its source layer table is missing or
+ * unreadable — `effect.publish.code`), or null for any other failure. One mapping for every route
+ * that runs the effect: 409 (missing: the dataset's state blocks the act) / 403 (denied), with the
+ * coded envelope `{ error, code, params }` so the UI renders `server.<code>` in the reader's language.
+ * The English `error` is the refusal's own sentence (the catalog's `en` text), not the card summary.
+ */
+export function publishRefusalReply(
+  publish: EffectResult['publish'],
+): { status: 403 | 409; body: { error: string; code?: string; params?: ServerParams } } | null {
+  if (!publish || publish.ok || !publish.code) return null;
+  return {
+    status: publish.code === TABLE_DENIED_CODE ? 403 : 409,
+    body: errorBody(publish.error ?? '', publish.code, publish.params),
+  };
+}
 
 /** Server-injected effect backends. `publishPromotion` is the physical dataset
  *  publish (server-only build runner) — REQUIRED for `dataset_promote`, injected by

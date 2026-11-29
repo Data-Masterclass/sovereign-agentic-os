@@ -268,8 +268,9 @@
       "duplicateOutput": "Dva výstupy mají stejný název „{name}“",
       "nothingToPublish": "Není co publikovat — nejdřív sestav stříbrnou nebo zlatou verzi"
     },
-    "tableMissing": "V katalogu chybí tabulka vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} této datové sady. Znovu sestav vrstvu {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}}, abys ji obnovil.",
-    "tableAccessDenied": "Nemáš přístup ke čtení tabulky vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} této datové sady. Požádej o přístup jejího vlastníka nebo správce domény."
+    "tableMissing": "V katalogu chybí tabulka vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} této datové sady. Obnov ji novým sestavením vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}}.",
+    "tableAccessDenied": "Nemáš přístup ke čtení tabulky vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} této datové sady. Požádej o přístup jejího vlastníka nebo správce domény.",
+    "domainCopyMissing": "V katalogu chybí sdílená doménová kopie tabulky vrstvy {layer, select, bronze {bronz} silver {stříbro} gold {zlato} other {{layer}}} této datové sady. Obnov ji novou materializací."
   },
   "query": {
     "missingSql": "Chybí SQL"

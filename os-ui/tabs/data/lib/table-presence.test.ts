@@ -25,6 +25,10 @@ import {
   rebuildActionFor,
   refusalForError,
   tableMissingError,
+  laneLayerStatesWith,
+  viewRefusalForError,
+  withDeadline,
+  DOMAIN_COPY_MISSING_CODE,
   TABLE_DENIED_CODE,
   TABLE_MISSING_CODE,
   type TablePresence,
@@ -234,3 +238,109 @@ test('MCP: the refusal maps to a typed {code, reason, hint}, never the raw Trino
   assert.equal(deniedTyped.code, TABLE_DENIED_CODE);
   assert.equal(publishRefusalError({ error: 'Physical publish failed' }), null, 'an uncoded failure keeps its own path');
 });
+
+// ── Read-time lane state (the detail route) ──
+
+function personal(over: Record<string, unknown> = {}) {
+  return {
+    id: 'ds_1', owner: 'amir', tier: 'dataset',
+    versions: {
+      bronze: { built: true, updatedAt: 't1' },
+      silver: { built: false, updatedAt: null },
+      gold: { built: true, updatedAt: 't2' },
+    },
+    ...over,
+  } as Parameters<typeof laneLayerStatesWith>[0];
+}
+
+function laneDeps(over: Partial<Parameters<typeof laneLayerStatesWith>[3]> = {}) {
+  const probes: string[][] = [];
+  return {
+    probes,
+    deps: {
+      reachable: async () => true,
+      probe: async (fqns: Record<string, string>) => {
+        probes.push(Object.keys(fqns));
+        return { bronze: { state: 'present' }, gold: { state: 'missing', fqn: fqns.gold } } as never;
+      },
+      cache: new Map(),
+      ...over,
+    } as Parameters<typeof laneLayerStatesWith>[3],
+  };
+}
+const fqnOf = (l: string) => `iceberg.personal_amir.${l}_orders_1`;
+
+test('lane state: the owner of a personal dataset gets each BUILT layer classified', async () => {
+  const f = laneDeps();
+  assert.deepEqual(await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, f.deps), { bronze: 'present', gold: 'missing' });
+  assert.deepEqual(f.probes, [['bronze', 'gold']], 'only built layers are probed');
+});
+
+test('lane state: {} for a non-owner, a governed dataset, a connected dataset — nothing probed', async () => {
+  for (const [d, who] of [
+    [personal(), 'kenji'],
+    [personal({ tier: 'asset' }), 'amir'],
+    [personal({ connected: { mode: 'live' } }), 'amir'],
+  ] as const) {
+    const f = laneDeps();
+    assert.deepEqual(await laneLayerStatesWith(d, { id: who }, fqnOf, f.deps), {});
+    assert.equal(f.probes.length, 0);
+  }
+});
+
+test('lane state: an unreachable engine or a probe past the deadline is UNKNOWN ({}), never missing', async () => {
+  const down = laneDeps({ reachable: async () => false });
+  assert.deepEqual(await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, down.deps), {});
+  assert.equal(down.probes.length, 0);
+
+  const slow = laneDeps({ probe: () => new Promise(() => {}), deadlineMs: 20 });
+  const t0 = Date.now();
+  assert.deepEqual(await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, slow.deps), {});
+  assert.ok(Date.now() - t0 < 1000, 'the wait is bounded by the deadline');
+});
+
+test('lane state: answers are cached per dataset + layer + updatedAt for the TTL; an error is never cached', async () => {
+  let t = 1000;
+  const f = laneDeps({ now: () => t, ttlMs: 100 });
+  await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, f.deps);
+  await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, f.deps);
+  assert.equal(f.probes.length, 1, 'a second open within the TTL reuses the answer');
+  t += 200;
+  await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, f.deps);
+  assert.equal(f.probes.length, 2, 'expired ⇒ probed again');
+  // A rebuild changes updatedAt ⇒ a new key ⇒ probed again at once.
+  await laneLayerStatesWith(personal({ versions: { bronze: { built: true, updatedAt: 't1' }, silver: { built: false, updatedAt: null }, gold: { built: true, updatedAt: 't3' } } }), { id: 'amir' }, fqnOf, f.deps);
+  assert.deepEqual(f.probes.at(-1), ['gold']);
+
+  const errs = laneDeps({ probe: async (fqns: Record<string, string>) => ({ gold: { state: 'error', fqn: fqns.gold, detail: 'x' } }) as never });
+  await laneLayerStatesWith(personal(), { id: 'amir' }, fqnOf, errs.deps);
+  assert.equal(errs.deps.cache.has('ds_1:gold:t2'), false);
+});
+
+test('withDeadline: the value when in time, the fallback when late', async () => {
+  assert.equal(await withDeadline(Promise.resolve(1), 50, 0), 1);
+  assert.equal(await withDeadline(new Promise<number>(() => {}), 10, 0), 0);
+});
+
+// ── The version view's coded reason (profile route) ──
+
+test('profile reason: personal lane missing ⇒ rebuild; governed domain copy missing ⇒ re-materialize; connected ⇒ engine text', () => {
+  const lane = viewRefusalForError(new Error(SCHEMA_MISSING), LANE, 'gold', { tier: 'dataset' });
+  assert.equal(lane?.code, TABLE_MISSING_CODE);
+  assert.equal(lane?.target, 'lane');
+
+  const domain = viewRefusalForError(new Error(DOMAIN_SCHEMA_MISSING), DOMAIN, 'gold', { tier: 'asset' });
+  assert.equal(domain?.code, DOMAIN_COPY_MISSING_CODE);
+  assert.equal(domain?.target, 'domain');
+  assert.equal(domain?.error, 'The shared domain copy of the gold table of this dataset is missing in the catalog. Re-materialize it to restore it.');
+  assertServerEnglish(domain!);
+
+  assert.equal(viewRefusalForError(new Error(DENIED), LANE, 'gold', { tier: 'dataset' })?.code, TABLE_DENIED_CODE);
+  assert.equal(viewRefusalForError(new Error(SCHEMA_MISSING), LANE, 'gold', { tier: 'asset', connected: { mode: 'live' } }), null);
+  assert.equal(viewRefusalForError(new Error('fetch failed'), LANE, 'gold', { tier: 'dataset' }), null);
+});
+
+test('i18n: Czech uses gender-neutral wording', () => {
+  assert.doesNotMatch(serverText(TABLE_MISSING_CODE, { layer: 'gold' }, 'cs'), /obnovil|obnovila/);
+});
+

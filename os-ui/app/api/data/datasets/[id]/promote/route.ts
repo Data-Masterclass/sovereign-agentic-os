@@ -9,7 +9,7 @@ import { getDataset, requestPromotion } from '@tabs/data/lib/store';
 import { transparencyGate } from '@tabs/data/lib/transparency';
 import { canPromote } from '@core/kernel/session';
 import { decide, enqueue, listApprovals, recordEffect } from '@core/policy/approvals';
-import { applyEffect } from '@core/policy/effects';
+import { applyEffect, publishRefusalReply } from '@core/policy/effects';
 import { buildEffectDeps } from '@core/policy/ladder';
 import { record as audit } from '@core/policy/audit';
 import type { DataVisibility, Grant } from '@tabs/data/lib/index';
@@ -80,6 +80,9 @@ export const POST = withRoute<{ id: string }, { visibility?: DataVisibility; gra
   if (!effect.ok) {
     // Leave the request PENDING and retriable, exactly as the queue path does.
     recordEffect(approval.id, { applied: effect.applied, live: false, publish: effect.publish });
+    // Refused before anything ran (source layer table missing / unreadable): coded, 409 / 403.
+    const refusal = publishRefusalReply(effect.publish);
+    if (refusal) return NextResponse.json({ ...refusal.body, publish: effect.publish, approvalId: approval.id }, { status: refusal.status });
     return NextResponse.json({ error: effect.applied, publish: effect.publish, approvalId: approval.id }, { status: 502 });
   }
   decide(approval.id, 'approve', user.id);

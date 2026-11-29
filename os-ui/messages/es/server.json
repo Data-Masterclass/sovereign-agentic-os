@@ -269,7 +269,8 @@
       "nothingToPublish": "Nada que publicar: construye primero una versión de plata u oro"
     },
     "tableMissing": "Falta en el catálogo la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Reconstruye la capa {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} para restaurarla.",
-    "tableAccessDenied": "No tienes acceso de lectura a la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Pide acceso a su propietario o a un admin de dominio."
+    "tableAccessDenied": "No tienes acceso de lectura a la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Pide acceso a su propietario o a un admin de dominio.",
+    "domainCopyMissing": "Falta en el catálogo la copia compartida de dominio de la tabla {layer, select, bronze {bronce} silver {plata} gold {oro} other {{layer}}} de este conjunto de datos. Vuelve a materializarla para restaurarla."
   },
   "query": {
     "missingSql": "Falta el SQL"
