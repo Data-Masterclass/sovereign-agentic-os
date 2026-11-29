@@ -195,7 +195,9 @@ objectStorage:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: 1, memory: 512Mi }
   # SeaweedFS side-by-side TRIAL (MinIO -> SeaweedFS phase 2; spec docs/superpowers/specs/2026-11-27-minio-to-seaweedfs-design.md).
-  # Dev is the only environment that turns it on (owner, 2026-11-29). MinIO stays the live store (`minio` Service unchanged).
+  # Dev is the only environment that turns it on (owner, 2026-11-29), on the m2i.4 node only: values.dev.m2i4.yaml sets both
+  # flags, because the room comes from that overlay's ClickHouse limit. The g2i.8 profile (this file alone) stays off until
+  # its own room is decided (with it on: memory limits 85.8 %). MinIO stays the live store (`minio` Service unchanged).
   #   Measured 2026-11-29 (upstream image, cgroup memory limit, read-only root, uid 1000, the limits below): idle ~58 MiB;
   #   the S3 conformance suite passes at 160Mi (4 of 4 fresh runs), but a 300 MiB multipart upload (16 MiB parts) is
   #   OOM-killed at 160Mi even with 2 parallel parts, at 192Mi with 8, and passes at 256Mi with 8. Trino's CTAS of a
@@ -206,7 +208,7 @@ objectStorage:
   # CPU requests 84.9 %, memory limits 84.4 %. After a deploy, run scripts/ops/seaweedfs-trial.sh (the three proofs +
   # volume growth + vacuum); while it runs, memory limits exceed the 85 % planning threshold (owner-accepted, one-time).
   seaweedfs:
-    enabled: true
+    enabled: false
     persistence:
       enabled: true
       size: 20Gi             # spec §3.4 (MinIO has 10Gi here)
@@ -217,7 +219,7 @@ objectStorage:
       requests: { cpu: 25m, memory: 96Mi }
       limits: { cpu: 1, memory: 256Mi }   # the measured floor for parallel multipart (above)
     trial:
-      enabled: true
+      enabled: false
 
 # --- Reduced sizes ------------------------------------------------------------------------
 # Requests and limits sized to one demo tenant and the acceptance journeys. JVM heaps shrink
