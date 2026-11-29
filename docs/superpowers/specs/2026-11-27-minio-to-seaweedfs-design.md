@@ -561,7 +561,9 @@ at 256Mi.
 
 > **Update (2026-11-29, #423):** the owner decided the room: ClickHouse's limit on the m2i.4 dev node goes from 3Gi
 > to 2816Mi (`values.dev.m2i4.yaml`), and that overlay switches `objectStorage.seaweedfs.enabled` and `.trial.enabled`
-> on. `values.dev.yaml` alone (g2i.8) stays off. The paragraph below is the state before that decision.
+> on. `values.dev.yaml` alone (g2i.8) stays off. Live on dev since about 20:25 UTC that day (`seaweedfs` 1/1 next to
+> MinIO; ClickHouse 2816Mi). First trial run (~20:31 UTC): S3 conformance 16/16; Polaris 1.1.0 STS AssumeRole against SeaweedFS proven (vended credentials work inside the table location, `AccessDenied` outside it); the Trino 476 proof passed (CTAS of 1,500,000 rows with a 29.8 MB multipart data file, INSERT, optimize, expire_snapshots, remove_orphan_files; final count 1,515,000). The pyiceberg step failed on a chart bug (`PYICEBERG_ROWS` rendered as `3e+06`), fixed in PR #425 (open). The volume-growth, vacuum and Velero-hook steps wait for the re-run.
+> The paragraph below is the state before that decision.
 
 **Not yet on dev: capacity.** The dev node (m2i.4) has 164 MiB of memory-limit headroom under the 85 % gate
 (`scripts/check-capacity.mjs`, `capacity.dev-m2i4.yaml`: today 84.4 %). SeaweedFS needs 256Mi (above): 85.3 %, which

@@ -21,9 +21,19 @@ the cutover (spec §6, P3); after the cutover `minio` stays as a permanent alias
 | Dev, m2i.4 node (`values.dev.yaml` + `values.dev.m2i4.yaml`) | **on / on** (owner, 2026-11-29; #420, #423) | `values.dev.m2i4.yaml` |
 
 The room on the m2i.4 node comes from ClickHouse: its dev limit there went from 3Gi to 2816Mi (measured use about
-1.4Gi). When the values were merged (2026-11-29) they were not yet rolled out: the dev cluster had no SeaweedFS pod
-and ClickHouse still at 3Gi (checked read-only). The trial itself is run by hand after that deploy, with
-`scripts/ops/seaweedfs-trial.sh` (below). Spec §12 has the measurements and the capacity figures. Rollback: both
+1.4Gi). **Live on dev since about 20:25 UTC on 2026-11-29:** Deployment `seaweedfs` 1/1 next to MinIO, the `minio` Service
+still selecting MinIO, ClickHouse at 2816Mi (checked read-only). The trial is run by hand with
+`scripts/ops/seaweedfs-trial.sh` (below).
+
+**First trial run (dev, 2026-11-29 ~20:31 UTC), from the trial Job's own log:**
+
+| Step | Result |
+|---|---|
+| S3 conformance suite | **16/16** passed |
+| Polaris 1.1.0 STS (`AssumeRole` against SeaweedFS) | **proven**: vended credentials PUT+GET inside the table location; `AccessDenied` outside it (sub-scoping enforced) |
+| Trino 476 | **passed**: CTAS of 1,500,000 rows (a 29.8 MB data file, written by multipart), INSERT, optimize, expire_snapshots, remove_orphan_files; final count 1,515,000 as expected |
+| pyiceberg 0.8 | **failed on a chart bug**: `PYICEBERG_ROWS` was rendered as `3e+06` (`ValueError` in `int()`), not on SeaweedFS. Fix: PR #425 (open on 2026-11-29) |
+| volume growth, vacuum, Velero hook | **pending** the re-run after #425 | Spec §12 has the measurements and the capacity figures. Rollback: both
 flags back to `false` (this removes the trial and its PVC; MinIO is never touched).
 
 | Object | Name | Notes |

@@ -70,7 +70,7 @@ There are two node profiles, and **the owner chooses**. The default is `g2i.8`.
 
 **Live as of 2026-11-29: the dev cluster runs one `m2i.4` node** (checked read-only with
 `kubectl get nodes -L node.kubernetes.io/instance-type`). The SeaweedFS side-by-side trial is switched on in
-`values.dev.m2i4.yaml` only; see [`docs/components/seaweedfs.md`](../components/seaweedfs.md). MinIO stays dev's
+`values.dev.m2i4.yaml` only and runs on dev since 2026-11-29 (`seaweedfs` 1/1 next to MinIO); see [`docs/components/seaweedfs.md`](../components/seaweedfs.md). MinIO stays dev's
 live object store.
 
 To use `m2i4`, apply with `-var node_machine_type=m2i.4` and deploy with `DEV_NODE=m2i4`.
