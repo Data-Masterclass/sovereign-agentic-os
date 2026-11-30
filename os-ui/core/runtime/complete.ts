@@ -17,6 +17,7 @@ import { checkCap } from '@core/policy/cost';
 import { outputCeiling } from '@core/models/context-windows';
 import { catalogLimit } from '@core/models/model-limits';
 import { ReasoningBudgetExhaustedError } from '@core/runtime/reasoning-budget';
+import type { ReasoningEffort } from '@core/runtime/agentic';
 
 /**
  * THE ONE ASSISTANT LLM.
@@ -119,7 +120,7 @@ export function liteLlmAssistantCaller(): AssistantCaller {
       tab: req.tab ?? 'assistant',
     });
     // One POST. `maxTokens` is only set on the retry below; the first call leaves the cap to the gateway, as before.
-    const post = async (maxTokens?: number, effort?: 'low'): Promise<{ content: string; length: boolean; reasoned: boolean; tokens: number }> => {
+    const post = async (maxTokens?: number, effort?: ReasoningEffort): Promise<{ content: string; length: boolean; reasoned: boolean; tokens: number }> => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), LLM_TIMEOUT_MS);
       // Chain an external abort signal (caller timeout) into ours.
@@ -173,9 +174,10 @@ export function liteLlmAssistantCaller(): AssistantCaller {
     const first = await post();
     if (first.content || !(first.length && first.reasoned)) return first.content;
     // A reasoning model that spent its whole budget thinking: ask once more, larger, within the model's max output.
+    // `low` for a model that honours levels; thinking OFF (`none`) for a toggle-only model (Ollama), which ignores `low`.
     const target = catalogLimit(req.model)?.target ?? req.model;
     const next = outputCeiling(req.model);
-    const second = await post(next, 'low');
+    const second = await post(next, catalogLimit(req.model)?.reasoningControl === 'toggle' ? 'none' : 'low');
     if (second.content) return second.content;
     if (second.length && second.reasoned) throw new ReasoningBudgetExhaustedError(second.tokens, req.model, target, next);
     return second.content;

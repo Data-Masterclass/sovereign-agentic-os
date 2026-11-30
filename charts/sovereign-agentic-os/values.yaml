@@ -2487,6 +2487,22 @@ osUI:
   # Temperature / top_p are NOT set here: every call is sampled as its model's vendor recommends
   # (os-ui/core/models/model-sampling.ts, with the source of each value).
   reasoningEffortWorker: null
+  # The ASSISTANT's tool block, for slow local models (CPU Ollama): every tool definition is prompt
+  # the model must read on every call. Rendered into ASSISTANT_TOOLS_MODE / _ALLOW / _DENY
+  # (os-ui/core/runtime/chat-tools.ts; docs/components/assistant.md "Slow local models"):
+  #   mode: compact (default: ~23 core read/find tools + the current tab's, ~5.7k tokens)
+  #         minimal (6 find/read tools, no tab tools up front, one-sentence descriptions, ~0.9k tokens)
+  #         full    (every tool the role may use up front, ~44k+ tokens)
+  #   allow: [tool, ...]  only these may be offered or loaded (empty = no limit)
+  #   deny:  [tool, ...]  never offered or loaded
+  # Applied AFTER the role filter: it only removes tools, never adds one a role may not use.
+  # `enable_tools` is mandatory (the only way to load a toolset) and is never removed.
+  #   assistant: { tools: { mode: minimal, deny: [delete, retire] } }
+  assistant:
+    tools:
+      mode: ""
+      allow: []
+      deny: []
   # SOFTWARE TAB - the LIVE SECURITY SCANNER (2026-11-19). Trivy (Apache-2.0) runs as ONE
   # Kubernetes Job per deploy request, in THIS namespace, over the app's committed tree:
   # dependency vulnerabilities from its manifests/lockfiles + committed secrets. The Job's
