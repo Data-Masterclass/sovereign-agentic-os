@@ -4,7 +4,7 @@
 import 'server-only';
 import net from 'node:net';
 import tls from 'node:tls';
-import { currentBrand } from '@core/kernel/branding';
+import { currentBrand, hydratedBrand } from '@core/kernel/branding';
 import { DEFAULT_PRODUCT_NAME, contrastRatio } from '@core/kernel/branding-model';
 
 /**
@@ -264,6 +264,7 @@ async function deliver(mail: OutgoingMail): Promise<boolean> {
  * callers must treat verification as non-blocking.
  */
 export async function sendVerificationEmail(to: string, link: string): Promise<boolean> {
+  await hydratedBrand(); // the tenant's brand override, even right after a restart
   return deliver(verificationMail(to, link, senderAddress()));
 }
 
@@ -277,6 +278,7 @@ export async function sendNotificationEmail(
   subject: string,
   bodyLines: string[],
 ): Promise<boolean> {
+  await hydratedBrand(); // the tenant's brand override, even right after a restart
   return deliver(notificationMail(to, subject, bodyLines, senderAddress()));
 }
 

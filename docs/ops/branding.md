@@ -47,8 +47,12 @@ string over its limit, a logo over 64 KB, any key not listed above (there are no
   (`kubectl rollout restart deploy/os-ui`).
 - os-ui reads the directory once at start. **A bad value never stops the OS**: invalid JSON, a bad colour
   or a refused logo is logged as `[branding] …` and the built-in value is used for that field.
-- **Logo safety.** A logo containing `<script>`, an `on…=` attribute, a `javascript:` URL,
-  `<foreignObject>`, a reference to anything outside the file, or a DOCTYPE/ENTITY is refused as a whole.
+- **Logo safety.** A logo may use only static SVG elements (shapes, groups, text, gradients, clip paths,
+  masks, patterns, markers, filters, `<style>`), unprefixed or `svg:`-prefixed, and only the SVG and XLink
+  namespaces. Anything else is refused as a whole: `<script>`, `<foreignObject>`, `<a>`, `<image>`,
+  animation, any element under another prefix or namespace (XHTML, editor namespaces such as Inkscape's —
+  export as plain SVG), an `on…=` attribute, a `javascript:` URL, a reference or `url()` to anything outside
+  the file, `image-set()`/`@import`, a backslash escape, or a DOCTYPE/ENTITY.
   The logo is only served by `/brand/logo.svg` (`Content-Type: image/svg+xml`, a sandbox CSP,
   `nosniff`) and shown through `<img src>`, where a browser runs no script.
 - **Colours.** From `primary` os-ui derives the lighter, deeper and translucent shades and the text shade.
@@ -57,6 +61,8 @@ string over its limit, a logo over 64 KB, any key not listed above (there are no
 - **Tenant settings.** Platform → Tenant settings → Branding lets an admin change the display name and
   accent colour on top of the Helm values. With `locked: true` that card is read-only and a change is
   refused (HTTP 409).
+  The override is read from the settings store before mail is sent, before `/api/branding` answers and
+  before the MCP consent page renders, so it holds from the first request after an os-ui restart.
 
 ## Fixed on purpose
 

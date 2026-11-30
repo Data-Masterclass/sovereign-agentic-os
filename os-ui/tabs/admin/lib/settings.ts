@@ -37,7 +37,7 @@ import {
   type PersonalDataRule,
 } from '@core/policy/personal-data-rule';
 import { publishToolConsoles } from '@core/infra/tool-console-state';
-import { brandingLocked, publishTenantBranding } from '@core/kernel/branding';
+import { brandingLocked, publishTenantBranding, registerBrandHydrator } from '@core/kernel/branding';
 import { BRAND_LIMITS, isHex } from '@core/kernel/branding-model';
 
 export type Settings = {
@@ -516,3 +516,7 @@ export function __setForTests(patch: Partial<Settings> & Record<string, unknown>
   publishRule(s);
   return s.settings;
 }
+
+// Configurable branding: doors that render the brand outside the root layout (mail, /api/branding, the OAuth
+// page) read the tenant override through this hydrate (core/kernel/branding.ts `hydratedBrand`).
+registerBrandHydrator(ensureHydrated);

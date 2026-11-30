@@ -164,20 +164,53 @@ function decodeRefs(s: string): string {
     .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d) % 0x110000));
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+/**
+ * The static SVG elements a logo may use (local names, lower case). An ALLOWLIST: anything else — script,
+ * foreignObject, iframe, a, image, feImage, animation, switch, any element of another namespace — is refused.
+ */
+const SVG_ELEMENTS = new Set([
+  'svg', 'g', 'defs', 'title', 'desc', 'metadata', 'symbol', 'use', 'path', 'rect', 'circle', 'ellipse', 'line',
+  'polyline', 'polygon', 'text', 'tspan', 'textpath', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask',
+  'pattern', 'marker', 'style', 'filter', 'feblend', 'fecolormatrix', 'fecomponenttransfer', 'fecomposite',
+  'feconvolvematrix', 'fediffuselighting', 'fedisplacementmap', 'fedistantlight', 'fedropshadow', 'feflood', 'fefunca',
+  'fefuncb', 'fefuncg', 'fefuncr', 'fegaussianblur', 'femerge', 'femergenode', 'femorphology', 'feoffset',
+  'fepointlight', 'fespecularlighting', 'fespotlight', 'fetile', 'feturbulence',
+]);
+
 export function sanitizeSvg(svg: unknown): { ok: true; svg: string } | { ok: false; reason: string } {
   if (typeof svg !== 'string' || !svg.trim()) return { ok: false, reason: 'empty' };
   if (new TextEncoder().encode(svg).length > BRAND_LIMITS.svgBytes) return { ok: false, reason: `larger than ${BRAND_LIMITS.svgBytes} bytes` };
   const s = decodeRefs(svg).replace(/\s+/g, ' ');
   const lower = s.toLowerCase();
-  if (!/<svg[\s>]/.test(lower)) return { ok: false, reason: 'not an SVG document' };
+  if (!/<\s*(?:svg:)?svg[\s>]/.test(lower)) return { ok: false, reason: 'not an SVG document' };
   if (/<!entity|<!doctype/.test(lower)) return { ok: false, reason: 'DOCTYPE/ENTITY declarations are not allowed' };
-  const elements = ['script', 'foreignobject', 'iframe', 'embed', 'object', 'handler', 'listener', 'animate', 'set', 'animatemotion', 'animatetransform'];
-  for (const el of elements) if (new RegExp(`<\\s*${el}[\\s/>]`).test(lower)) return { ok: false, reason: `<${el}> is not allowed` };
+  // CSS escapes (`u\72l(`) — and backslashes generally — have no place in a logo: they only serve to hide a URL.
+  if (s.includes('\\')) return { ok: false, reason: 'backslash escapes are not allowed' };
+  // Namespaces: only SVG (default or `svg:`) and XLink. Any other (XHTML, a custom prefix bound to anything
+  // else) is how script and frames get in under an innocent-looking prefix.
+  for (const m of s.matchAll(/\bxmlns(?::([\w.-]+))?\s*=\s*(["'])(.*?)\2/gi)) {
+    const prefix = (m[1] ?? '').toLowerCase();
+    const uri = m[3].trim();
+    const ok = prefix === '' || prefix === 'svg' ? uri === SVG_NS : prefix === 'xlink' && uri === XLINK_NS;
+    if (!ok) return { ok: false, reason: `namespace ${prefix ? `xmlns:${prefix}` : 'xmlns'}="${uri.slice(0, 60)}" is not allowed` };
+  }
+  // Every element is an allowlisted SVG element, unprefixed or `svg:`-prefixed — whatever the prefix is bound to.
+  for (const m of s.matchAll(/<\s*\/?\s*([^\s/>!?]+)/g)) {
+    const name = m[1].toLowerCase();
+    const colon = name.indexOf(':');
+    const prefix = colon >= 0 ? name.slice(0, colon) : '';
+    const local = colon >= 0 ? name.slice(colon + 1) : name;
+    if (prefix && prefix !== 'svg') return { ok: false, reason: `<${m[1]}> is not allowed (only SVG elements)` };
+    if (!SVG_ELEMENTS.has(local)) return { ok: false, reason: `<${m[1]}> is not allowed` };
+  }
   if (/[\s/"']on[a-z]+\s*=/.test(lower)) return { ok: false, reason: 'event handler attributes (on*=) are not allowed' };
-  if (/javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/.test(lower.replace(/\s+/g, ''))) return { ok: false, reason: 'script URLs are not allowed' };
-  if (/@import/.test(lower)) return { ok: false, reason: 'CSS @import is not allowed' };
-  // Any href / xlink:href / src must be an internal fragment (#id); url(...) likewise.
-  for (const m of s.matchAll(/(?:xlink:href|href|src)\s*=\s*(["'])(.*?)\1/gi)) {
+  const compact = lower.replace(/\s+/g, '');
+  if (/javascript:|vbscript:|data:text\/html/.test(compact)) return { ok: false, reason: 'script URLs are not allowed' };
+  if (/@import|image-set\(|expression\(/.test(compact)) return { ok: false, reason: 'CSS @import, image-set() and expression() are not allowed' };
+  // Any href / xlink:href / src (whatever its prefix) must be an internal fragment (#id); url(...) likewise.
+  for (const m of s.matchAll(/(?:[\w.-]+:)?(?:href|src)\s*=\s*(["'])(.*?)\1/gi)) {
     if (!m[2].trim().startsWith('#')) return { ok: false, reason: `external reference ${JSON.stringify(m[2].slice(0, 60))} is not allowed` };
   }
   for (const m of s.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi)) {
