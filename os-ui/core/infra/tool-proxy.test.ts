@@ -485,3 +485,43 @@ test('transformResponseHeaders drops hop-by-hop headers and keeps an encoding fe
   assert.equal(out.get('content-encoding'), 'compress', 'fetch passes unknown codings through raw');
   assert.equal(out.get('content-length'), '10');
 });
+
+test('zstd is NOT treated as decoded (Node 22.13 undici passes it through): its headers are kept', () => {
+  const out = transformResponseHeaders({
+    headers: new Headers({ 'content-encoding': 'zstd', 'content-length': '42' }),
+    tool: fakeTool({}),
+    upstreamOrigin: 'http://x:9000',
+    proto: 'https',
+    host: 'os.example.com',
+  });
+  assert.equal(out.get('content-encoding'), 'zstd');
+  assert.equal(out.get('content-length'), '42');
+});
+
+test('upstream requests ask only for codings fetch decodes, whatever the browser accepts', () => {
+  const h = buildUpstreamHeaders({
+    tool: fakeTool({}),
+    user: USER,
+    incoming: new Headers({ 'accept-encoding': 'gzip, deflate, br, zstd' }),
+    proto: 'https',
+    host: 'os.example.com',
+  });
+  assert.equal(h.get('accept-encoding'), 'gzip, deflate, br');
+  assert.equal(/zstd/.test(h.get('accept-encoding') ?? ''), false);
+});
+
+test('proxy() sends the narrowed Accept-Encoding to a real upstream', async () => {
+  const http = await import('node:http');
+  let seen = '';
+  const server = http.createServer((req, res) => { seen = String(req.headers['accept-encoding'] ?? ''); res.end('ok'); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const { port } = server.address() as { port: number };
+  try {
+    const tool = fakeTool({ key: 'langfuse', basePath: '/tools/langfuse', upstream: `http://127.0.0.1:${port}` });
+    const req = new Request('https://os.example.com/tools/langfuse/', { headers: { host: 'os.example.com', 'accept-encoding': 'zstd, br' } });
+    await (await proxy(req, tool, [], USER)).text();
+    assert.equal(seen, 'gzip, deflate, br');
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

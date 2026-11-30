@@ -493,11 +493,24 @@
 {{- /* The model-call timeout (assistant, agent runs, Build), RUN path so the worker gets it too.
      Validated here: a typo would otherwise read as NaN and fall back silently to the default.
      It must not exceed LiteLLM's router timeout, which would cut the call first. */}}
+{{- /* A YAML number arrives as float64 (1000000 would print as "1e+06"): a whole one is printed as
+       digits, a fraction stays as typed and fails the check below. The cap is Node's setTimeout
+       maximum (2^31-1 ms); a larger delay fires at once. */}}
 {{- $ms := "" }}
-{{- if and (hasKey $u "llmChatTimeoutMs") (not (kindIs "invalid" $u.llmChatTimeoutMs)) }}{{ $ms = toString $u.llmChatTimeoutMs }}{{ end }}
+{{- $raw := $u.llmChatTimeoutMs }}
+{{- if and (hasKey $u "llmChatTimeoutMs") (not (kindIs "invalid" $raw)) }}
+{{- if or (kindIs "float64" $raw) (kindIs "int64" $raw) (kindIs "int" $raw) }}
+{{- if gt (float64 $raw) 2147483647.0 }}{{ $ms = printf "%.0f" (float64 $raw) }}
+{{- else if eq (float64 (int64 $raw)) (float64 $raw) }}{{ $ms = int64 $raw | toString }}
+{{- else }}{{ $ms = toString $raw }}{{ end }}
+{{- else }}{{ $ms = toString $raw }}{{ end }}
+{{- end }}
 {{- if ne $ms "" }}
 {{- if not (regexMatch "^[1-9][0-9]*$" $ms) }}
 {{- fail (printf "osUI.llmChatTimeoutMs must be a whole number of milliseconds above 0 (got %q)" $ms) }}
+{{- end }}
+{{- if or (gt (len $ms) 10) (gt (int64 $ms) 2147483647) }}
+{{- fail (printf "osUI.llmChatTimeoutMs must be at most 2147483647 ms (Node's timer maximum; got %s)" $ms) }}
 {{- end }}
 {{- $rt := ((($.Values.litellm.proxy_config | default dict).router_settings | default dict).timeout) }}
 {{- if and $.Values.litellm.enabled $rt (gt (int64 $ms) (mul (int64 $rt) 1000)) }}
