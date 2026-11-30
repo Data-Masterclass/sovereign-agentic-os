@@ -156,9 +156,6 @@ function parseSeedWriters(raw: string): { user: string; schema: string }[] {
 }
 
 export const config = {
-  // sample-agent (LangGraph RAG): GET {SAMPLE_AGENT_URL}/ask?q=...
-  sampleAgentUrl: base(env('SAMPLE_AGENT_URL', 'http://sample-agent:8000')),
-
   // The shared SERVICE BEARER. A5 (engine rebuild) deleted the Python `agent-runtime` this
   // was named after — and with it `AGENT_RUNTIME_URL`, `/reload`, `/run` and the
   // governed-tool callback. The token stayed because os-ui VALIDATES it on the two service

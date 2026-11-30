@@ -584,10 +584,42 @@ is `os-ui/tabs/admin/lib/llm-providers.ts` (presets: `llm-provider-presets.ts`).
 - **Dry run (before flipping the proxy on)**: `GET /api/platform-admin/providers/migration` lists
   every model, its host, whether the proxy lets it out (`blockedHosts`) and the `/model/update` that
   would put a DB model into the access group. It writes nothing.
+- **Ollama embedding models** are registered and tested as `ollama/<tag>`, chat models as
+  `ollama_chat/<tag>`: LiteLLM's `ollama_chat` adapter has no embedding route ("Unmapped LLM provider …
+  ollama_chat"). The preset's `embeddingProvider` decides it from the task picked in step 3.
+- **Max input / output tokens (optional)**: the Register row takes a context window and an output
+  ceiling, written to `model_info.max_input_tokens` and `model_info.max_output_tokens` (plus the legacy
+  `max_tokens`). Set them for a model LiteLLM's catalogue does not know (an Ollama tag, a vLLM id): the
+  OS reads its context window and output budget from there (`os-ui/core/models/model-limits.ts`).
+  Blank sends nothing; anything else must be a whole number above 0.
+- **A change to `llmProviders.localModels` / `noProxy` reaches the running gateway.** LiteLLM reads
+  `litellm-egress-env` (and its credentials Secret) once at start, through `envFrom`. The post-install /
+  post-upgrade / post-rollback hook `litellm-config-roll` (templates/base/litellm/config-roll.yaml)
+  writes a checksum of what the chart renders into both into the gateway Deployment's pod template
+  (`checksum/soa-env`), so a changed value rolls it and an unchanged one does not. It is a hook, not a
+  pod annotation, because the Deployment belongs to the upstream subchart, whose `podAnnotations` are
+  rendered in the subchart's scope where `llmProviders.*` is not visible. `litellm.proxy_config` is
+  covered by the subchart's own `checksum/config`. Least privilege: get + patch on that one Deployment.
 - Proof: `scripts/tests/llm-providers/run.sh` (real LiteLLM + the chart's tinyproxy + three provider
   stubs plus two HTTPS providers through CONNECT, a gateway restart, and the wrong-key / blocked-host /
   no-group / untrusted-certificate / private-DNS-answer twins); chart:
   `scripts/tests/llm-providers-chart.test.sh`.
+
+## Timeouts for slow models (CPU-only Ollama and the like)
+
+Three timers sit between a user and a model; the LOWEST one cuts the call:
+
+| Timer | Where | Default | Value |
+|---|---|---|---|
+| os-ui's model-call timeout | os-ui + os-ui-worker, `LLM_CHAT_TIMEOUT_MS` | 240 s (agents, assistant, Build); 90 s on the legacy Ask routes | `osUI.llmChatTimeoutMs` (ms) |
+| LiteLLM's router timeout, per call to a model | `litellm.proxy_config.router_settings.timeout` | 120 s | seconds; a model's own `litellm_params.timeout` overrides it |
+| nginx in front of os-ui (only with the chart's Ingress) | `nginx.ingress.kubernetes.io/proxy-read-timeout` | 3600 s | `ingress.annotations` |
+
+So with the defaults a call is cut at **120 s by LiteLLM**, not at os-ui's 240 s. For a slow model raise
+both: e.g. `osUI.llmChatTimeoutMs: 600000` and `litellm.proxy_config.router_settings.timeout: 600`. The
+chart refuses a render where `osUI.llmChatTimeoutMs` exceeds the router timeout. The router also retries
+(`num_retries: 3`), so a model that times out every time costs up to four timeouts before the error.
+Your own reverse proxy in front of os-ui needs a read timeout at least as long (docs/ops/reverse-proxy.md).
 
 ## What the OS reads back (the gateway mirror)
 

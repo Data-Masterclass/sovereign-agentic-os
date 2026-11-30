@@ -47,7 +47,7 @@
     egress-proxy :3128   web-fetch, LiteLLM (model providers), OpenSearch and its
                          snapshot/maintenance Jobs (off-cluster snapshots go through the proxy)
     mock-model :8080     LiteLLM
-    query-tool :8000     control plane only (LiteLLM's MCP entry is not admitted: tools run in os-ui)
+    query-tool :8000     control plane only (no LiteLLM MCP entry: tools run in os-ui, as the caller)
     data-runner :8000    control plane only
 
   Kubelet probes and `kubectl port-forward` do not traverse pod-to-pod policy and are unaffected.

@@ -2,7 +2,7 @@
 {{- /*
   OS UI — the Next.js front door (the unified app shell + the live tabs:
   Home, Agents/Chat, Structured Data, Monitoring, Dashboards).
-  Server-side API routes call the in-cluster backends (sample-agent, query-tool,
+  Server-side API routes call the in-cluster backends (query-tool,
   Langfuse); the Langfuse keys come from a Secret so they never sit in plaintext.
   Non-root, readiness + liveness probes, port 3000.
 

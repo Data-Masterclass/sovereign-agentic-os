@@ -99,7 +99,7 @@ Paths are relative to `os-ui/`.
 |---|---|---|---|---|---|---|
 | Store hydration caps | 500–5,000 records per store (`mirror.hydrate(N)`, 47 call sites) | `core/infra/os-mirror.ts:230` | Records past the cap are missing from that process: lists and searches over the store are incomplete | yes: `console.error("[os-mirror] <index>: loaded 2000 of 2500 records …")` and `/api/status` → `storeWarnings` | high | **fixed (interim)**. Structural fix: move the stores to a database with paged reads (the planned Postgres move). |
 | Query-tool wait | 8 s | `core/infra/governed.ts:140` | Our wait ends; the query may still run | yes: "Could not reach query-tool within 8 s — it may be down, or the query is slow and still running" | medium | **fixed** (was "Could not reach query-tool") |
-| Model call | 240 s (`LLM_CHAT_TIMEOUT_MS`) | `core/runtime/complete.ts:82` | Abort | partly (raw AbortError text) | low | open |
+| Model call | 240 s (`LLM_CHAT_TIMEOUT_MS`, chart `osUI.llmChatTimeoutMs`; LiteLLM's router cuts at 120 s first unless raised, docs/components/litellm.md "Timeouts") | `core/runtime/complete.ts:103` | Abort | partly (raw AbortError text) | low | open |
 | Ask-OS chat turn | 90 s (`CHAT_TIMEOUT_MS`) | `app/api/assistant/chat/route.ts:32` | Never fires: its signal is not passed on | n/a (dead code) | medium | open, **decision**: wire it (turns that take 90–240 s today would then fail) or delete it |
 | Agent chat | 90 s | `app/api/agent-chat/route.ts` | 504 with a reason | yes | — | was told |
 | Connector HTTP timeouts | 6–60 s | connector clients | `{ ok:false, reason }` | yes | low | was told |

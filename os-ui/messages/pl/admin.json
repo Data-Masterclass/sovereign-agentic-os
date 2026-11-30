@@ -404,6 +404,10 @@
     "inTitle": "Cena wejścia za 1 mln tokenów. Bez cen gateway księguje nieznany model jako 0 i żaden budżet klucza nie zadziała (modele znane LiteLLM, takie jak Mistral, mają już ceny).",
     "outPlaceholder": "wyj. / 1 mln tok.",
     "outTitle": "Cena wyjścia za 1 mln tokenów.",
+    "maxInputPlaceholder": "Maks. tokenów wejścia (opcjonalnie)",
+    "maxInputTitle": "Okno kontekstu modelu w tokenach. Zostaw puste, jeśli LiteLLM zna już model; ustaw dla modelu lokalnego (Ollama, vLLM), aby OS wiedział, kiedy kompaktować.",
+    "maxOutputPlaceholder": "Maks. tokenów wyjścia (opcjonalnie)",
+    "maxOutputTitle": "Najwięcej tokenów, jakie model może wygenerować w jednej odpowiedzi.",
     "register": "5 · Zarejestruj model",
     "testFirst": "Najpierw przetestuj połączenie"
   },

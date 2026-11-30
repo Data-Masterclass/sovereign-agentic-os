@@ -32,6 +32,14 @@
   value: {{ $u.image.tag | toString | splitList "@" | first | quote }}
 - name: HOSTNAME
   value: "0.0.0.0"
+{{- /* Deployment identity shown on Settings. OS_PROFILE is the chart's real profile, never a free
+     value; OS_DOMAIN is display-only. OS_TENANT is deliberately absent (values.yaml osUI.deploymentDomain). */}}
+- name: OS_PROFILE
+  value: {{ .Values.global.profile | default "local" | quote }}
+{{- with $u.deploymentDomain }}
+- name: OS_DOMAIN
+  value: {{ . | quote }}
+{{- end }}
 {{- /* Production secret guard (core/kernel/secret-guard.ts): a production build refuses to boot
        when a guarded secret is missing or equals its public development default. A LAPTOP
        install (profile `local` AND no Ingress) renders those defaults from values.yaml on
@@ -481,6 +489,22 @@
 {{- with $u.agentToolCallTimeoutMs }}
 - name: AGENT_TOOL_CALL_TIMEOUT_MS
   value: {{ . | quote }}
+{{- end }}
+{{- /* The model-call timeout (assistant, agent runs, Build), RUN path so the worker gets it too.
+     Validated here: a typo would otherwise read as NaN and fall back silently to the default.
+     It must not exceed LiteLLM's router timeout, which would cut the call first. */}}
+{{- $ms := "" }}
+{{- if and (hasKey $u "llmChatTimeoutMs") (not (kindIs "invalid" $u.llmChatTimeoutMs)) }}{{ $ms = toString $u.llmChatTimeoutMs }}{{ end }}
+{{- if ne $ms "" }}
+{{- if not (regexMatch "^[1-9][0-9]*$" $ms) }}
+{{- fail (printf "osUI.llmChatTimeoutMs must be a whole number of milliseconds above 0 (got %q)" $ms) }}
+{{- end }}
+{{- $rt := ((($.Values.litellm.proxy_config | default dict).router_settings | default dict).timeout) }}
+{{- if and $.Values.litellm.enabled $rt (gt (int64 $ms) (mul (int64 $rt) 1000)) }}
+{{- fail (printf "osUI.llmChatTimeoutMs=%s is longer than LiteLLM's router timeout (litellm.proxy_config.router_settings.timeout=%v s), which would cut the call first: raise that too" $ms $rt) }}
+{{- end }}
+- name: LLM_CHAT_TIMEOUT_MS
+  value: {{ $ms | quote }}
 {{- end }}
 - name: LITELLM_URL
   value: {{ $u.litellmUrl | quote }}

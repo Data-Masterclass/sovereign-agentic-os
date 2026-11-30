@@ -285,22 +285,11 @@ export function buildMcpRegistry(input: BuildInput): McpRegistry {
 
 /**
  * The bundled-stack MCP servers, mirroring `litellm.proxy_config.mcp_servers` in
- * `charts/sovereign-agentic-os/values.yaml`. `sovereign_query` is wired + live
- * today; the rest come online as the chart enables them (honestly flagged).
+ * `charts/sovereign-agentic-os/values.yaml`. Empty of live entries since 2026-11-30: the chart
+ * no longer registers `sovereign_query` in the gateway (query-tool admits only os-ui and
+ * os-ui-worker; governed SQL runs through os-ui's own data tools, as the caller).
  */
 export const STACK_MCP_SERVERS: StackServerInput[] = [
-  {
-    id: 'sovereign_query',
-    name: 'Governed lakehouse query (Trino)',
-    description:
-      'Governed SQL over the lakehouse marts via central Trino — row/column governed. The stack MCP agents call through the gateway.',
-    url: 'http://query-tool:8000/mcp',
-    transport: 'http',
-    tools: [
-      { name: 'sovereign_query', description: 'Run a governed, read-only SQL query over the Iceberg marts.' },
-    ],
-    live: true,
-  },
   {
     id: 'dbt',
     name: 'dbt',

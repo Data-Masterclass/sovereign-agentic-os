@@ -1,0 +1,137 @@
+{{- if .Values.litellm.enabled }}
+{{- /*
+  litellm-config-roll — rolls the model gateway when a ConfigMap or Secret THIS chart renders for it
+  changes. LiteLLM reads HTTP(S)_PROXY / NO_PROXY (litellm-egress-env, from llmProviders.localModels,
+  llmProviders.noProxy, the egress proxy switch) and its credentials Secret ONCE, at process start,
+  through envFrom. A ConfigMap change does not restart a pod, so after adding a local model server
+  the gateway kept the old NO_PROXY, sent Ollama calls to the egress proxy and got 403 until someone
+  restarted it by hand (pilot feedback, Nov 2026).
+
+  WHY A HOOK AND NOT A `checksum/...` POD ANNOTATION. The gateway Deployment is rendered by the
+  upstream LiteLLM subchart. Its `podAnnotations` are `tpl`-rendered, but in the SUBCHART's scope:
+  the parent's `llmProviders.*` are not visible there, so no checksum of litellm-egress-env can be
+  computed on that side. The subchart's own `checksum/config` already covers `litellm.proxy_config`
+  (its configmap-litellm.yaml). For what the PARENT renders, this hook computes the checksum here,
+  where the inputs are visible, and writes it into the Deployment's pod template:
+      spec.template.metadata.annotations["checksum/soa-env"] = sha256(egress-env data + credentials data)
+  A changed value → a changed pod template → one ordinary rolling update. An unchanged value is a
+  no-op PATCH (Kubernetes only rolls when the template changes). The first upgrade after this hook
+  arrives rolls the gateway once (the annotation is new).
+
+  Least privilege: get + patch on exactly the gateway Deployment. Runs after install, upgrade and
+  rollback (a rollback restores the old ConfigMap, which must reach the pods too). Fails closed: a
+  refused PATCH fails the hook, so `helm upgrade` reports it instead of leaving a stale gateway.
+  scripts/tests/llm-providers-chart.test.sh asserts the checksum moves with llmProviders.localModels
+  and stays put when nothing it covers changes.
+*/}}
+{{- $dep := include "litellm.fullname" .Subcharts.litellm }}
+{{- /* Hash only what the pods read (data / stringData), not labels: a chart-version label bump must not roll it. */}}
+{{- $envCm := include (print $.Template.BasePath "/base/litellm/egress-env.yaml") . | fromYaml }}
+{{- $creds := include (print $.Template.BasePath "/base/litellm/credentials.yaml") . | fromYaml }}
+{{- $sum := print ($envCm.data | default dict | toJson) ($creds.stringData | default dict | toJson) ($creds.data | default dict | toJson) | sha256sum }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: litellm-config-roll
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade,post-rollback
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: litellm-config-roll
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade,post-rollback
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ $dep | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: litellm-config-roll
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade,post-rollback
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: litellm-config-roll }
+subjects:
+  - { kind: ServiceAccount, name: litellm-config-roll, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: litellm-config-roll
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+    {{- include "soa.selectorLabels" (dict "ctx" . "component" "litellm-config-roll") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade,post-rollback
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    checksum/soa-env: {{ $sum | quote }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "soa.selectorLabels" (dict "ctx" . "component" "litellm-config-roll") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: litellm-config-roll
+      automountServiceAccountToken: true
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "soa.podSecurityContext" . | nindent 8 }}
+        runAsUser: 1000
+      containers:
+        - name: roll
+          image: curlimages/curl:8.11.1
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "soa.containerSecurityContext" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          env:
+            - name: NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: DEPLOYMENT
+              value: {{ $dep | quote }}
+            - name: CHECKSUM
+              value: {{ $sum | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              SA=/var/run/secrets/kubernetes.io/serviceaccount
+              URL="https://kubernetes.default.svc/apis/apps/v1/namespaces/$NAMESPACE/deployments/$DEPLOYMENT"
+              BODY='{"spec":{"template":{"metadata":{"annotations":{"checksum/soa-env":"'"$CHECKSUM"'"}}}}}'
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$SA/ca.crt" \
+                -H "Authorization: Bearer $(cat "$SA/token")" \
+                -H 'Content-Type: application/strategic-merge-patch+json' \
+                -X PATCH --data "$BODY" "$URL")
+              if [ "$code" != "200" ]; then
+                echo "litellm-config-roll: PATCH $DEPLOYMENT answered HTTP $code" >&2
+                exit 1
+              fi
+              echo "litellm-config-roll: $DEPLOYMENT pod template carries checksum/soa-env=$CHECKSUM (a change rolls the gateway)"
+{{- end }}

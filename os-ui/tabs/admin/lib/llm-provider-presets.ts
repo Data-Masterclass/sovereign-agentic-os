@@ -23,6 +23,12 @@ export type Preset = {
   blurb: string;
   /** LiteLLM provider id (the model-string prefix). null = the admin picks one from LiteLLM's list. */
   litellmProvider: string | null;
+  /**
+   * LiteLLM provider id for an EMBEDDING model, when it differs from the chat one. Ollama's chat adapter
+   * `ollama_chat` has no embedding route ("Unmapped LLM provider … ollama_chat"); LiteLLM embeds through
+   * `ollama` (https://docs.litellm.ai/docs/providers/ollama#ollama-embeddings).
+   */
+  embeddingProvider?: string;
   /** Pre-filled endpoint, if the provider has a documented one. */
   defaultApiBase?: string;
   /** Host used for the egress check when the endpoint is LiteLLM's built-in default (no api_base sent). */
@@ -39,7 +45,7 @@ export const PRESETS: readonly Preset[] = [
     blurb: 'Your Azure OpenAI resource. The model is your deployment name.', modelHint: 'deployment name (e.g. gpt-4o-prod)' },
   { id: 'openai-compatible', label: 'OpenAI-compatible', litellmProvider: 'openai', apiBase: 'required', apiVersion: false, apiKey: 'optional',
     blurb: 'vLLM, LM Studio, EU Router or any server with an OpenAI /v1 API.', modelHint: 'model id the server serves' },
-  { id: 'ollama', label: 'Ollama', litellmProvider: 'ollama_chat', defaultApiBase: 'http://ollama:11434', apiBase: 'required', apiVersion: false, apiKey: 'none',
+  { id: 'ollama', label: 'Ollama', litellmProvider: 'ollama_chat', embeddingProvider: 'ollama', defaultApiBase: 'http://ollama:11434', apiBase: 'required', apiVersion: false, apiKey: 'none',
     blurb: 'A local or in-cluster Ollama server.', modelHint: 'model tag (e.g. llama3.2:1b)' },
   { id: 'mistral', label: 'Mistral AI', litellmProvider: 'mistral', defaultHost: 'api.mistral.ai', apiBase: 'optional', apiVersion: false, apiKey: 'required',
     blurb: 'Mistral La Plateforme (EU), on LiteLLM\'s native adapter, so prices come with it.', modelHint: 'model (e.g. mistral-small-latest)' },
@@ -52,6 +58,24 @@ export const PRESETS: readonly Preset[] = [
 
 export function presetById(id: string): Preset | undefined {
   return PRESETS.find((p) => p.id === id);
+}
+
+/** The LiteLLM provider for this preset and model mode: the embedding adapter when the preset has one. */
+export function providerForMode(p: Preset, mode: 'chat' | 'embedding' | undefined): string | null {
+  if (mode === 'embedding' && p.embeddingProvider) return p.embeddingProvider;
+  return p.litellmProvider;
+}
+
+/**
+ * Optional model limits an admin states for a model LiteLLM's catalogue does not know (an Ollama tag,
+ * a vLLM id): written into LiteLLM's `model_info`, which is where the OS reads a model's context window
+ * and output ceiling (core/models/model-limits.ts). Blank = not sent; anything else must be a positive integer.
+ */
+export function tokenLimit(v: unknown, label: string): number | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw bad(`${label} must be a whole number of tokens above 0`);
+  return n;
 }
 
 function bad(message: string): Error {
