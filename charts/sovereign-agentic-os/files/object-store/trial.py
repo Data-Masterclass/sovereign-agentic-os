@@ -208,12 +208,22 @@ def setup():
 
     # The root principal administers the catalog (service_admin -> catalog_admin) but may not read or write table data
     # with delegated credentials until the catalog role holds a content privilege. Grant it on the TRIAL catalog only,
-    # the way polaris-purge.yaml does for its own catalog (management API, idempotent PUT).
-    code, resp = http("PUT", f"{POLARIS}/api/management/v1/catalogs/{CATALOG}/catalog-roles/catalog_admin/grants", token(),
-                      {"grant": {"type": "catalog", "privilege": "CATALOG_MANAGE_CONTENT"}})
-    if code not in (200, 201, 204):
-        die(f"grant CATALOG_MANAGE_CONTENT on {CATALOG}: HTTP {code} {resp.get('_error', '')}")
-    evidence("trial_catalog_grant", f"CATALOG_MANAGE_CONTENT -> {CATALOG}.catalog_admin")
+    # the way polaris-purge.yaml does for its own catalog (management API).
+    # Polaris 1.1.0 answers a repeated PUT of an existing grant with HTTP 500 (duplicate grant_records_pkey) instead of
+    # a no-op, so a rerun against a catalog kept from an earlier run reads the grants first and only adds a missing one.
+    grants_url = f"{POLARIS}/api/management/v1/catalogs/{CATALOG}/catalog-roles/catalog_admin/grants"
+    tok = token()
+    code, listed = http("GET", grants_url, tok)
+    if code != 200:
+        die(f"list grants of {CATALOG}.catalog_admin: HTTP {code} {listed.get('_error', '')}")
+    held = {(g.get("type"), g.get("privilege")) for g in listed.get("grants", [])}
+    if ("catalog", "CATALOG_MANAGE_CONTENT") in held:
+        evidence("trial_catalog_grant", f"CATALOG_MANAGE_CONTENT already held by {CATALOG}.catalog_admin (earlier run)")
+    else:
+        code, resp = http("PUT", grants_url, tok, {"grant": {"type": "catalog", "privilege": "CATALOG_MANAGE_CONTENT"}})
+        if code not in (200, 201, 204):
+            die(f"grant CATALOG_MANAGE_CONTENT on {CATALOG}: HTTP {code} {resp.get('_error', '')}")
+        evidence("trial_catalog_grant", f"CATALOG_MANAGE_CONTENT -> {CATALOG}.catalog_admin")
 
     cat = catalog_client()
     try:
