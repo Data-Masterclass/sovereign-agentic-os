@@ -4,7 +4,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { CONSENT_PAGE_HEADERS } from '@core/auth/consent-headers';
 import { currentUser, type CurrentUser } from '@core/kernel/auth';
-import { currentBrand } from '@core/kernel/branding';
+import { currentBrand, hydratedBrand } from '@core/kernel/branding';
+// Registers the tenant-settings hydrator so the page shows the tenant's brand right after a restart.
+import '@tabs/admin/lib/settings';
 import { validateAuthorizeRequest, issueCode, getClient, issuer, OAuthError, type AuthorizeRequest } from '@core/mcp/oauth';
 
 export const dynamic = 'force-dynamic';
@@ -127,6 +129,7 @@ function signinBounce(fallbackOrigin: string, next: string): NextResponse {
 }
 
 export async function GET(req: NextRequest) {
+  await hydratedBrand(); // the tenant's brand override, before any page is built
   const url = new URL(req.url);
   let v: AuthorizeRequest;
   try {
@@ -142,6 +145,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  await hydratedBrand(); // the tenant's brand override, before any page is built
   const form = await req.formData();
   const params = new URLSearchParams();
   for (const [k, val] of form.entries()) params.set(k, String(val));

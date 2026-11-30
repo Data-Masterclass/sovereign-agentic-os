@@ -84,7 +84,28 @@ const MALICIOUS: Array<[string, string]> = [
   ['entity declaration', '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg"></svg>'],
   ['not an svg', '<html><body>hi</body></html>'],
   ['iframe', '<svg xmlns="http://www.w3.org/2000/svg"><iframe src="x"/></svg>'],
+  // Verifier of #428: namespace tricks and CSS escapes.
+  ['script under a custom prefix bound to the SVG namespace', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></svg>'],
+  ['XHTML-namespaced script', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml"><h:script>alert(1)</h:script></svg>'],
+  ['XHTML-namespaced iframe', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml"><h:iframe src="https://evil.example"/></svg>'],
+  ['a foreign default namespace', '<svg xmlns="http://www.w3.org/1999/xhtml"><rect/></svg>'],
+  ['svg: prefix bound to another namespace', '<svg:svg xmlns:svg="http://www.w3.org/1999/xhtml"><svg:rect/></svg:svg>'],
+  ['CSS-escaped url()', '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:u\\72l(http://evil.example/a)}</style><rect/></svg>'],
+  ['image-set() with an external target', '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:image-set(&quot;http://evil.example/a.png&quot; 1x)"/></svg>'],
+  ['image-set() in a style element', '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{background:image-set("http://evil.example/a.png" 1x)}</style><rect/></svg>'],
+  ['a link element (not on the allowlist)', '<svg xmlns="http://www.w3.org/2000/svg"><a href="#x"><rect/></a></svg>'],
+  ['an image element', '<svg xmlns="http://www.w3.org/2000/svg"><image href="#x"/></svg>'],
+  ['feImage', '<svg xmlns="http://www.w3.org/2000/svg"><filter id="f"><feImage href="#x"/></filter></svg>'],
+  ['animation (set)', '<svg xmlns="http://www.w3.org/2000/svg"><rect><set attributeName="fill" to="red"/></rect></svg>'],
 ];
+
+test('sanitizeSvg accepts svg:-prefixed SVG, XLink fragments, gradients and filters', () => {
+  const ok = [
+    '<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>',
+    '<?xml version="1.0" encoding="UTF-8"?><!-- logo --><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><radialGradient id="r"><stop offset="0"/></radialGradient><filter id="f"><feGaussianBlur stdDeviation="2"/></filter></defs><g filter="url(#f)"><circle r="3" fill="url(#r)"/><use xlink:href="#r"/></g><text>A</text></svg>',
+  ];
+  for (const svg of ok) assert.equal(sanitizeSvg(svg).ok, true, svg);
+});
 for (const [name, svg] of MALICIOUS) {
   test(`sanitizeSvg rejects: ${name}`, () => {
     const r = sanitizeSvg(svg);

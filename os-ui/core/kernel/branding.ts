@@ -42,7 +42,7 @@ export type LoadedBranding = {
 };
 
 type TenantBranding = { displayName?: unknown; accent?: unknown } | null;
-type State = { dir: string; loaded: LoadedBranding | null; tenant: TenantBranding; warned: boolean };
+type State = { dir: string; loaded: LoadedBranding | null; tenant: TenantBranding; warned: boolean; hydrate?: () => Promise<void> };
 const KEY = Symbol.for('soa.kernel.branding');
 function state(): State {
   const g = globalThis as unknown as Record<symbol, State | undefined>;
@@ -113,6 +113,29 @@ export function publishTenantBranding(b: TenantBranding): void {
   state().tenant = b && typeof b === 'object' ? { displayName: b.displayName, accent: b.accent } : null;
 }
 
+/**
+ * The tenant settings store registers its (fail-soft) hydrate here at import (tabs/admin/lib/settings.ts;
+ * instrumentation.ts imports it at boot), so a door that renders the brand WITHOUT the root layout — the
+ * mailer, /api/branding, the OAuth page — still sees the tenant override right after a pod restart.
+ */
+export function registerBrandHydrator(fn: (() => Promise<void>) | null): void {
+  state().hydrate = fn ?? undefined;
+}
+
+/** The effective brand after the tenant settings have been read (or found unreachable). */
+export async function hydratedBrand(): Promise<Brand> {
+  const h = state().hydrate;
+  if (h) {
+    try {
+      await h();
+    } catch (e) {
+      // The store is fail-soft by contract; if it ever throws, say so and show the Helm brand.
+      console.warn(`[branding] tenant settings not readable (${(e as Error).message}) — the Helm brand is shown`);
+    }
+  }
+  return currentBrand();
+}
+
 /** The effective brand: Helm, then the tenant override unless locked. */
 export function currentBrand(): Brand {
   return applyTenantOverride(loadBranding().brand, state().tenant);
@@ -155,8 +178,8 @@ export function brandAssetResponse(kind: 'logo' | 'favicon'): Response {
 }
 
 /** What /api/branding and the client hook see: the effective brand, no SVG bytes. */
-export function publicBrand(): Brand {
-  return currentBrand();
+export async function publicBrand(): Promise<Brand> {
+  return hydratedBrand();
 }
 
 /** Test-only: point the loader at a fixture directory and forget the cache and tenant value. */

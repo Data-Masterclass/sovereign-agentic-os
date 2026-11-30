@@ -8,9 +8,11 @@
  */
 import { NextResponse } from 'next/server';
 import { publicBrand } from '@core/kernel/branding';
+// Registers the tenant-settings hydrator (core/kernel/branding.ts) even in a process that has rendered nothing yet.
+import '@tabs/admin/lib/settings';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
-  return NextResponse.json(publicBrand(), { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json(await publicBrand(), { headers: { 'Cache-Control': 'no-store' } });
 }

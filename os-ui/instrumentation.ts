@@ -18,6 +18,12 @@ export async function register(): Promise<void> {
   // Guard 1: Node.js runtime only (edge has no Buffer / fetch-credential access).
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
+  // Configurable branding: importing the tenant settings store registers its hydrate with the kernel, so
+  // mail and the public brand route see the tenant's override from the first request (core/kernel/branding.ts).
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('@tabs/admin/lib/settings');
+  }
+
   // SUBTREE RESERVATION, FIRST (Part D review H-2). `agents/` belongs to the Agents tab, and the
   // data side's generator writes the WHOLE tree: without the reservation ITS first commit deletes
   // the subtree. The ordered boot block below installs the agents hook (which also reserves)
