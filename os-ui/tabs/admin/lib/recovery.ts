@@ -4,6 +4,7 @@
 // Low-level util: node:crypto makes this inherently server/Node-only (cannot
 // load in an Edge/browser bundle), so no `server-only` guard is needed.
 import { randomBytes } from 'node:crypto';
+import { currentBrand } from '@core/kernel/branding';
 
 /**
  * Master recovery key generation + formatting.
@@ -44,9 +45,11 @@ export function normalizeMasterKey(input: string): string {
 /** A friendly, downloadable recovery file body. */
 export function recoveryFileBody(key: string, deployment: string): string {
   const when = new Date().toISOString();
+  // The configured product name (configurable branding); the built-in one gives the historical header.
+  const title = `${currentBrand().productName.toUpperCase()} — ACCOUNT RECOVERY KEY`;
   return [
-    'SOVEREIGN AGENTIC OS — ACCOUNT RECOVERY KEY',
-    '===========================================',
+    title,
+    '='.repeat(title.length),
     '',
     `Deployment : ${deployment}`,
     `Generated  : ${when}`,

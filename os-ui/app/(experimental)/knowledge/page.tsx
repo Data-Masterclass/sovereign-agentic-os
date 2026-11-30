@@ -689,7 +689,7 @@ const KnowledgeStyles = `
 }
 .k-tile:hover {
   border-color: var(--gold-line);
-  box-shadow: 0 0 0 1px var(--gold-line), 0 4px 14px rgba(200,162,74,0.07);
+  box-shadow: 0 0 0 1px var(--gold-line), 0 4px 14px color-mix(in srgb, var(--gold) 7%, transparent);
 }
 .k-tile-title {
   font-family: var(--font-head);

@@ -33,6 +33,7 @@ import NotificationBell from '@core/ui/core/NotificationBell';
 import { roleAtLeast } from '@core/kernel/session';
 import { ACCOUNT_ITEMS, shellHeadingKey } from '@core/ui/account-menu';
 import { useTranslations } from '@core/i18n/client';
+import { BrandAttribution, BrandMark, brandLogoSrc, useBrand } from '@core/ui/BrandProvider';
 // Static import so the brand mark is emitted into .next/static (served in the
 // standalone container, where public/ is not copied).
 import lotus from '@/components/lotus.svg';
@@ -46,6 +47,7 @@ export type { AccountItem } from '@core/ui/account-menu';
 export default function Sidebar() {
   const pathname = usePathname();
   const t = useTranslations('shell');
+  const brand = useBrand();
   const { user, domainChosen } = useUser();
   const multiDomain = (user?.allDomains?.length ?? user?.domains.length ?? 0) > 1;
 
@@ -209,16 +211,16 @@ export default function Sidebar() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           className="logo"
-          src={lotus.src}
-          alt="Sovereign Agentic OS"
+          src={brandLogoSrc(brand, lotus.src)}
+          alt={brand.productName}
           width={34}
           height={34}
         />
         <div>
           <div className="mark">
-            Sovereign <span className="accent">Agentic</span> OS
+            <BrandMark />
           </div>
-          <div className="sub">Data Masterclass</div>
+          {brand.tagline ? <div className="sub">{brand.tagline}</div> : null}
         </div>
       </div>
 
@@ -290,6 +292,8 @@ export default function Sidebar() {
             {t('account.signIn')}
           </Link>
         )}
+        {/* Fixed attribution under a custom brand (not configurable, not hideable). */}
+        <BrandAttribution />
       </div>
     </aside>
     </>

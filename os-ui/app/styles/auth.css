@@ -97,9 +97,9 @@
   justify-content: center;
   border-radius: 50%;
   font-size: 20px;
-  color: #20160a;
+  color: var(--on-gold);
   background: linear-gradient(180deg, var(--gold-light), var(--gold) 55%, var(--gold-deep));
-  box-shadow: 0 6px 18px -8px rgba(200, 162, 74, 0.7);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--gold) 70%, transparent);
 }
 .auth-verify-title {
   font-family: var(--font-head);
@@ -121,3 +121,24 @@
   line-height: 1.5;
 }
 
+
+/* Configurable branding: a custom logo above the sign-in wordmark, and the fixed attribution line
+   ("Built on Sovereign Agentic OS") shown under a custom brand on the auth cards and in the sidebar. */
+.signin-logo {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  margin-bottom: 10px;
+}
+.brand-attribution {
+  margin-top: 14px;
+  font-size: 11px;
+  letter-spacing: 0.2px;
+  color: #8c857a;
+  text-align: center;
+}
+.sidebar-foot .brand-attribution {
+  margin-top: 12px;
+  color: var(--text-faint);
+}

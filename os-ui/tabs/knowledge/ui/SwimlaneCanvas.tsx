@@ -260,7 +260,7 @@ const SwimStyles = `
   stroke-width: 2.2;
   filter: drop-shadow(0 2px 6px rgba(0,0,0,0.12));
 }
-.swim-block.selected .swim-rect { stroke-width: 2.5; filter: drop-shadow(0 0 7px rgba(200,162,74,0.35)); }
+.swim-block.selected .swim-rect { stroke-width: 2.5; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--gold) 35%, transparent)); }
 .swim-block-title { font-size: 13px; font-weight: 600; fill: var(--text); font-family: var(--font-body); }
 .swim-block-actor { font-size: 11px; font-weight: 500; }
 .swim-block-meta { font-size: 10.5px; fill: var(--text-faint); }

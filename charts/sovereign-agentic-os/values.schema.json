@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$comment": "Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt). SPDX-License-Identifier: Apache-2.0. Partial schema: only the values listed here are validated; every other value is accepted as before. osUI.branding: docs/ops/branding.md.",
+  "type": "object",
+  "properties": {
+    "osUI": {
+      "type": "object",
+      "properties": {
+        "branding": {
+          "type": "object",
+          "description": "Configurable branding. Empty = the built-in brand, unchanged.",
+          "additionalProperties": false,
+          "properties": {
+            "productName": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "shortName": { "type": "string", "minLength": 1, "maxLength": 32 },
+            "tagline": { "type": "string", "minLength": 1, "maxLength": 96 },
+            "loginText": { "type": "string", "minLength": 1, "maxLength": 280 },
+            "locked": { "type": "boolean" },
+            "logo": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "svg": { "type": "string", "minLength": 1, "maxLength": 65536 },
+                "configMapRef": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "key"],
+                  "properties": {
+                    "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
+                    "key": { "type": "string", "pattern": "^[-._a-zA-Z0-9]+$", "maxLength": 253 }
+                  }
+                }
+              }
+            },
+            "favicon": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "svg": { "type": "string", "minLength": 1, "maxLength": 65536 }
+              }
+            },
+            "colors": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "primary": { "$ref": "#/definitions/colorPair" },
+                "accent": { "$ref": "#/definitions/colorPair" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "colorPair": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "light": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "dark": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      }
+    }
+  }
+}

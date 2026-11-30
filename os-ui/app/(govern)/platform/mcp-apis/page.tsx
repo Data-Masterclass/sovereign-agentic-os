@@ -9,6 +9,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from '@core/i18n/client';
+import { useBrand } from '@core/ui/BrandProvider';
 import PageHeader from '@core/ui/PageHeader';
 import McpConnect from '@tabs/admin/ui/McpConnect';
 import { useApi } from '@core/ui/useApi';
@@ -96,10 +97,11 @@ function Section({
   setOpenImport: (v: { id: string; tab: string | undefined } | null) => void;
 }) {
   const t = useTranslations('admin');
+  const brand = useBrand();
   return (
     <section style={section.primary ? { paddingLeft: 14, borderLeft: '2px solid var(--gold-line)' } : undefined}>
       <div className="section-title" style={section.primary ? { marginTop: 26, color: 'var(--gold)' } : undefined}>
-        {t(`mcpApis.sections.${section.tier}.title`)}
+        {t(`mcpApis.sections.${section.tier}.title`, { product: brand.productName })}
         <span className="count-pill">{section.entries.length}</span>
       </div>
       <p className="muted" style={{ fontSize: 12.5, margin: '-4px 0 14px', maxWidth: 720 }}>{t(`mcpApis.sections.${section.tier}.subtitle`)}</p>

@@ -29,6 +29,8 @@ import { useUser } from '@core/ui/useUser';
 import { roleAtLeast } from '@core/kernel/session';
 import { sectionMinRole } from '@tabs/admin/lib/sections';
 import { useTranslations } from '@core/i18n/client';
+import { useRouter } from 'next/navigation';
+import { useBrand } from '@core/ui/BrandProvider';
 
 type Settings = {
   sso: { enabled: boolean; provider: string; issuerUrl: string; scim: boolean };
@@ -83,6 +85,9 @@ function TenantSettingsInner() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const t = useTranslations('admin');
+  // Configurable branding: the brand in force (Helm, then this screen) and whether Helm locked it.
+  const brand = useBrand();
+  const router = useRouter();
 
   const load = useCallback(async () => {
     setError('');
@@ -109,11 +114,15 @@ function TenantSettingsInner() {
       });
       const body = await res.json();
       if (!res.ok) setError(body.error ?? t('tenant.errors.save'));
-      else await load();
+      else {
+        await load();
+        // The brand is rendered by the root layout on the server: re-render it so the change shows now.
+        if (group === 'branding') router.refresh();
+      }
     } finally {
       setBusy('');
     }
-  }, [load, t]);
+  }, [load, t, router]);
 
   // local edit helper
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
@@ -158,16 +167,31 @@ function TenantSettingsInner() {
 
         <div className="section-title">{t('tenant.branding.title')}</div>
         <div className="card" style={{ marginBottom: 18 }}>
-          <div className="row" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-            <input style={{ flex: '1 1 220px' }} value={s.branding.displayName} onChange={(e) => set('branding', { ...s.branding, displayName: e.target.value })} placeholder={t('tenant.branding.displayNamePlaceholder')} />
-            <label className="hint" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {t('tenant.branding.whiteLabel')}
-              <Switch on={s.branding.whiteLabel} onClick={() => set('branding', { ...s.branding, whiteLabel: !s.branding.whiteLabel })} />
-            </label>
-            <button className="btn" disabled={busy === 'branding'} onClick={() => save('branding', { branding: s.branding })}>
-              {busy === 'branding' ? <span className="spin" /> : t('tenant.save')}
-            </button>
-          </div>
+          {brand.locked ? (
+            // Helm `osUI.branding.locked`: read-only here, and the server refuses a change (409).
+            <div className="row" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'center' }} data-testid="branding-locked">
+              <strong>{brand.productName}</strong>
+              <span className="hint">{t('tenant.branding.locked')}</span>
+            </div>
+          ) : (
+            <>
+              <div className="row" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input style={{ flex: '1 1 220px' }} maxLength={64} value={s.branding.displayName} onChange={(e) => set('branding', { ...s.branding, displayName: e.target.value })} placeholder={t('tenant.branding.displayNamePlaceholder')} />
+                <label className="hint" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  {t('tenant.branding.accent')}
+                  <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(s.branding.accent) ? s.branding.accent : '#2aa39b'} onChange={(e) => set('branding', { ...s.branding, accent: e.target.value })} />
+                </label>
+                <label className="hint" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  {t('tenant.branding.whiteLabel')}
+                  <Switch on={s.branding.whiteLabel} onClick={() => set('branding', { ...s.branding, whiteLabel: !s.branding.whiteLabel })} />
+                </label>
+                <button className="btn" disabled={busy === 'branding'} onClick={() => save('branding', { branding: s.branding })}>
+                  {busy === 'branding' ? <span className="spin" /> : t('tenant.save')}
+                </button>
+              </div>
+              <div className="hint" style={{ marginTop: 8 }}>{t('tenant.branding.hint')}</div>
+            </>
+          )}
         </div>
 
         <div className="section-title">{t('tenant.defaults.title')}</div>
@@ -237,7 +261,6 @@ function TenantSettingsInner() {
                 {TENANT_LOCALES.map((l) => <option key={l} value={l}>{l}</option>)}
               </select>
             </label>
-            <span className="hint">{t('tenant.localization.hint')}</span>
             <button className="btn" disabled={busy === 'localization'} onClick={() => save('localization', { localization: s.localization })}>
               {busy === 'localization' ? <span className="spin" /> : t('tenant.save')}
             </button>

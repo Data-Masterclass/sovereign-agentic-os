@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from '@core/i18n/client';
+import { useBrand } from '@core/ui/BrandProvider';
 
 /**
  * Discovery UX for the overarching OS remote MCP endpoint. Shows the user their
@@ -47,6 +48,7 @@ const mono = (c: ReactNode) => <span className="mono">{c}</span>;
 
 export default function McpConnect({ tab }: { tab?: string } = {}) {
   const t = useTranslations('admin');
+  const brand = useBrand();
   const [data, setData] = useState<TokenResp | null>(null);
   const [error, setError] = useState('');
   const [reveal, setReveal] = useState(false);
@@ -248,7 +250,7 @@ export default function McpConnect({ tab }: { tab?: string } = {}) {
                 {t.rich('mcpConnect.verify', { cmd: codexGet, envVar: codexEnvVar, strong, mono })}
               </p>
               <p style={{ margin: 0 }}>
-                {t.rich('mcpConnect.test', { strong, em })}
+                {t.rich('mcpConnect.test', { strong, em, product: brand.productName })}
               </p>
               <p style={{ margin: 0 }}>
                 {t.rich('mcpConnect.updating', { cmd: 'launchctl setenv', strong, mono })}
@@ -274,7 +276,7 @@ export default function McpConnect({ tab }: { tab?: string } = {}) {
           <div className="section-title" style={{ marginTop: 16 }}>{t('mcpConnect.step4Title')}</div>
           <ol style={{ margin: '4px 0 4px', paddingLeft: 22, fontSize: 12.5, lineHeight: 1.9, color: 'var(--text)' }}>
             <li>{t.rich('mcpConnect.chatgptS1', { strong, em })}</li>
-            <li>{t.rich('mcpConnect.chatgptS2', { strong })}</li>
+            <li>{t.rich('mcpConnect.chatgptS2', { strong, shortName: brand.shortName })}</li>
             <li>{t.rich('mcpConnect.chatgptS3', { strong })}</li>
             <li>{t.rich('mcpConnect.chatgptS4', { strong })}</li>
             <li>{t('mcpConnect.chatgptS5')}</li>

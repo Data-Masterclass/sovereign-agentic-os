@@ -74,6 +74,9 @@ node ../scripts/check-connection-secrets-chart.mjs
 # pods — the worker makes the model calls — and must be ABSENT when unset, so the built-in list in
 # core/models/capabilities.ts stays in force. Rendered YAML again, so same skip rules as above.
 node ../scripts/check-image-allowlist-chart.mjs
+# Configurable branding (`osUI.branding`): nothing renders by default; a brand renders ConfigMap os-ui-branding,
+# a checksum annotation and a read-only /etc/os-branding mount on os-ui only; bad values fail the render.
+node ../scripts/check-branding-chart.mjs
 # WP-53d: `osUI.agentGraphModule` renders the same on both pods — off by default, a list or a
 # comma-separated string of domains, "*" only explicitly, and `enabled` with no domains refuses.
 node ../scripts/check-agent-module-chart.mjs

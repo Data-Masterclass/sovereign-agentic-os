@@ -2384,6 +2384,25 @@ osUI:
       queueWaitCritSec: ""   # 300   → critical
       runP95WarnSec: ""      # 600   p95 agent run duration over the last hour → warning
       modelErrorRateWarn: "" # 0.02  model 429/timeouts share of calls (not measured today)
+  # CONFIGURABLE BRANDING (docs/ops/branding.md). Empty (the default) = the built-in brand, unchanged: nothing
+  # extra renders. Set any key and os-ui reads it from ConfigMap `os-ui-branding`, mounted read-only at
+  # /etc/os-branding (the pod rolls on a change). values.schema.json enforces: colours #rrggbb, productName
+  # <= 64, shortName <= 32, tagline <= 96, loginText <= 280 characters, logo/favicon <= 64 KB, no other key
+  # (no logo URLs). A logo with script, event handlers, external references or <foreignObject> is refused at
+  # load and the built-in one is used. A custom logo replaces the lotus; under a custom name a fixed
+  # "Built on Sovereign Agentic OS" line is shown (TRADEMARKS.md). Example:
+  #   branding:
+  #     productName: "Acme Data Cloud"
+  #     shortName: "Acme"                 # MCP connector name hint; default: productName
+  #     tagline: "Data platform"          # the line under the sidebar wordmark
+  #     loginText: "Sign in with your Acme account."
+  #     logo: { svg: "<svg xmlns=...>...</svg>" }   # or configMapRef: { name: acme-brand, key: logo.svg }
+  #     favicon: { svg: "<svg ...>" }    # default: the logo
+  #     colors:
+  #       primary: { light: "#1d4ed8", dark: "#60a5fa" }   # buttons, highlights (the built-in gold)
+  #       accent:  { light: "#7c3aed" }                    # secondary (the built-in teal); dark defaults to light
+  #     locked: true                      # tenant admins may not override name/accent in Tenant settings
+  branding: {}
   enabled: true
   # Operational + external connector adoption (Connections tab and its MCP tools).
   # The template reads EXTERNAL_CONNECTORS_ENABLED; keep the key here so an

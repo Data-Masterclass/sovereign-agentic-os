@@ -16,6 +16,7 @@
  *     (app, redirect URI, state, PKCE challenge) never leaves the server.
  */
 import type { AppTokenApp, AppTokenEnv } from '@core/auth/app-token';
+import { currentBrand } from '@core/kernel/branding';
 
 export type ConsentT = (key: string, values?: Record<string, string | number>) => string;
 
@@ -26,7 +27,7 @@ export function esc(s: string): string {
 function shell(t: ConsentT, lang: string, inner: string): string {
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(t('appConsent.pageTitle'))}</title>
+<title>${esc(t('appConsent.pageTitle', { product: currentBrand().productName }))}</title>
 <style>
   :root{color-scheme:light}
   *{box-sizing:border-box}

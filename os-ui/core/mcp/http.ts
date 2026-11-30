@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server';
 import { resolveMcpUser } from '@core/mcp/token';
 import { handleRpc, type JsonRpcRequest, type HandleRpcOptions } from '@core/mcp/server';
 import { config } from '@core/kernel/config';
+import { currentBrand } from '@core/kernel/branding';
+import { asciiSafe } from '@core/kernel/branding-model';
 import { createHash } from 'node:crypto';
 import { issueSession, resolveSessionKey } from '@core/mcp/fast-surface';
 
@@ -28,8 +30,10 @@ export function mcpUnauthorized(): NextResponse {
   // authorization discovery chain. Absolute when OS_PUBLIC_URL is set (deploy);
   // relative locally (managed auth is a deploy-only surface).
   const base = config.osPublicUrl;
+  // The realm names the configured product; a header value must be a ByteString, so ASCII only.
+  const realm = asciiSafe(currentBrand().productName) || 'Sovereign Agentic OS';
   const wwwAuthenticate =
-    `Bearer realm="Sovereign Agentic OS MCP", ` +
+    `Bearer realm="${realm} MCP", ` +
     `resource_metadata="${base}/.well-known/oauth-protected-resource/api/mcp", ` +
     `scope="mcp:tools"`;
   return NextResponse.json(

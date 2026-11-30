@@ -4,7 +4,8 @@
 
   Printed by Helm after every install/upgrade. Only facts an operator must act on.
 */ -}}
-Sovereign Agentic OS {{ .Chart.AppVersion }} — release {{ .Release.Name }} in {{ .Release.Namespace }}.
+{{- $brandName := (.Values.osUI.branding | default dict).productName }}
+{{ if $brandName }}{{ $brandName }} (built on Sovereign Agentic OS {{ .Chart.AppVersion }}){{ else }}Sovereign Agentic OS {{ .Chart.AppVersion }}{{ end }} — release {{ .Release.Name }} in {{ .Release.Namespace }}.
 
 Tool consoles (<OS host>/tools/<tool>) are OFF until an admin switches one on in
 Platform → Tool consoles; only admins can open them. See docs/ops/tool-consoles.md.

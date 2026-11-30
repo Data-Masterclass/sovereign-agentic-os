@@ -31,10 +31,16 @@
   --gold-text: #8a6516; /* deep, readable gold for text on white */
   --gold-soft: rgba(200, 162, 74, 0.12);
   --gold-line: rgba(200, 162, 74, 0.32);
+  /* Text ON a gold surface (the .btn gradient, toasts, the domain picker). Configurable branding derives
+     these from the brand primary so a dark primary gets white text (core/kernel/branding-model.ts). */
+  --on-gold: #20160a;
+  --on-gold-ink: #1a1300;
 
   /* Teal — secondary brand accent (site --c-teal #008080) */
   --teal: #1f8f88;
   --teal-dim: #0f6e6e;
+  /* The accent on the always-dark auth cards (password meter), in both themes. */
+  --teal-on-dark: #2aa39b;
 
   /* Editorial accents present in the brand hero */
   --magenta: #ff0099; /* site --c-magenta */
@@ -120,7 +126,7 @@ body {
   z-index: 0;
   background:
     radial-gradient(900px 520px at 78% -8%, rgba(255, 0, 153, 0.06), transparent 60%),
-    radial-gradient(720px 480px at 12% 4%, rgba(200, 162, 74, 0.06), transparent 60%);
+    radial-gradient(720px 480px at 12% 4%, color-mix(in srgb, var(--gold) 6%, transparent), transparent 60%);
 }
 
 .shell {
@@ -180,7 +186,7 @@ h3 {
   width: 34px;
   height: 34px;
   flex: none;
-  filter: drop-shadow(0 0 10px rgba(200, 162, 74, 0.35));
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--gold) 35%, transparent));
 }
 
 .brand .mark {
@@ -311,7 +317,7 @@ h3 {
   /* Match the opened picker: gold surface, black text — one visual voice. */
   background: var(--gold-light);
   border: 1px solid var(--gold-deep);
-  color: #1a1300;
+  color: var(--on-gold-ink);
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
@@ -330,7 +336,7 @@ h3 {
   height: 7px;
   border-radius: 50%;
   /* Dark on the gold button surface (matches the black text). */
-  background: #1a1300;
+  background: var(--on-gold-ink);
   flex: none;
 }
 .domain-switch-dot.all {
@@ -373,7 +379,7 @@ h3 {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #1a1300; /* near-black on gold */
+  color: var(--on-gold-ink); /* near-black on gold */
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
@@ -760,7 +766,7 @@ input[type='text']:focus {
 
 .btn {
   background: linear-gradient(180deg, var(--gold-light), var(--gold) 55%, var(--gold-deep));
-  color: #20160a;
+  color: var(--on-gold);
   border: none;
   border-radius: 8px;
   /* Shared control metrics: this padding + line-height is the canonical header
@@ -775,12 +781,12 @@ input[type='text']:focus {
   letter-spacing: 0.6px;
   cursor: pointer;
   transition: filter 0.14s, opacity 0.14s, box-shadow 0.14s;
-  box-shadow: 0 6px 18px -10px rgba(200, 162, 74, 0.7);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--gold) 70%, transparent);
 }
 
 .btn:hover {
   filter: brightness(1.06);
-  box-shadow: 0 8px 22px -10px rgba(200, 162, 74, 0.8);
+  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--gold) 80%, transparent);
 }
 
 .btn:disabled {
@@ -1182,7 +1188,7 @@ tbody tr:hover {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(200, 162, 74, 0.25);
+  border: 2px solid color-mix(in srgb, var(--gold) 25%, transparent);
   border-top-color: var(--gold);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
@@ -1437,7 +1443,7 @@ details[open] > .nav-heading-toggle::after {
 }
 
 code {
-  background: rgba(200, 162, 74, 0.08);
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
   border-radius: 4px;
   padding: 1px 5px;
   font-size: 0.92em;
@@ -1586,7 +1592,7 @@ code {
 }
 
 .comp-item:hover {
-  background: rgba(200, 162, 74, 0.03);
+  background: color-mix(in srgb, var(--gold) 3%, transparent);
 }
 
 .comp-ver {
@@ -2419,7 +2425,7 @@ select:focus {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(1100px 600px at 70% -10%, rgba(200, 162, 74, 0.16), transparent 60%),
+    radial-gradient(1100px 600px at 70% -10%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 60%),
     radial-gradient(900px 600px at -10% 110%, rgba(255, 0, 153, 0.08), transparent 55%),
     #0c0b0d;
 }
@@ -2440,7 +2446,7 @@ select:focus {
   color: #f4f0e7;
 }
 .signin-brand .accent {
-  background: linear-gradient(90deg, #c8a24a, #e7cd86);
+  background: linear-gradient(90deg, var(--gold), var(--gold-light));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -3543,7 +3549,7 @@ button.card.tile:hover .tile-action { opacity: 1; }
 .bb-seg button:hover { color: var(--text); }
 .bb-seg button.active {
   background: linear-gradient(180deg, var(--gold-light), var(--gold));
-  color: #1a1813;
+  color: var(--on-gold-text, #1a1813);
   font-weight: 600;
 }
 .bb-gantt-track {
@@ -3598,7 +3604,7 @@ button.card.tile:hover .tile-action { opacity: 1; }
   flex-wrap: wrap;
   padding: 40px 40px 26px;
   background:
-    radial-gradient(680px 280px at 88% -40%, rgba(200, 162, 74, 0.16), transparent 70%),
+    radial-gradient(680px 280px at 88% -40%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 70%),
     radial-gradient(520px 240px at 6% 130%, rgba(31, 143, 136, 0.08), transparent 70%);
   border-bottom: 1px solid var(--warm-border);
 }
@@ -3787,7 +3793,7 @@ button.card.tile:hover .tile-action { opacity: 1; }
   align-items: center;
   gap: 6px;
   border: 1px solid var(--gold);
-  background: linear-gradient(180deg, rgba(200, 162, 74, 0.28), rgba(200, 162, 74, 0.16));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 28%, transparent), color-mix(in srgb, var(--gold) 16%, transparent));
   color: #f7f2e6;
   font-family: var(--font-body);
   font-size: 12px;
@@ -3796,14 +3802,14 @@ button.card.tile:hover .tile-action { opacity: 1; }
   padding: 6px 14px;
   border-radius: 999px;
   cursor: pointer;
-  box-shadow: 0 1px 6px rgba(200, 162, 74, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--gold) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
   white-space: nowrap;
 }
 .topbar-mcp-btn:hover {
-  background: linear-gradient(180deg, rgba(200, 162, 74, 0.42), rgba(200, 162, 74, 0.26));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 42%, transparent), color-mix(in srgb, var(--gold) 26%, transparent));
   border-color: #dcb968;
-  box-shadow: 0 2px 10px rgba(200, 162, 74, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--gold) 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   transform: translateY(-1px);
 }
 .topbar-mcp-btn:focus-visible {

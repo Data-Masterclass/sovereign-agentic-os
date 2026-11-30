@@ -1,0 +1,36 @@
+{{- /*
+  Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
+  SPDX-License-Identifier: Apache-2.0
+
+  Configurable branding: the ConfigMap os-ui mounts at /etc/os-branding (see _os-ui-branding.tpl).
+  Rendered only when `osUI.branding` sets something. values.schema.json bounds every field (hex colours,
+  string lengths, logo <= 64 KB); the two refusals below are the ones a schema cannot express.
+*/}}
+{{- if and .Values.osUI.enabled (include "soa.osUI.branding.on" .) }}
+{{- $b := .Values.osUI.branding | default dict }}
+{{- $l := $b.logo | default dict }}
+{{- $f := $b.favicon | default dict }}
+{{- if and $l.svg $l.configMapRef }}
+{{- fail "osUI.branding.logo: set either svg or configMapRef, not both" }}
+{{- end }}
+{{- range $k, $v := dict "logo" ($l.svg | default "") "favicon" ($f.svg | default "") }}
+{{- if gt (len $v) 65536 }}
+{{- fail (printf "osUI.branding.%s.svg is larger than 64 KB" $k) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: os-ui-branding
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "soa.labels" . | nindent 4 }}
+data:
+  branding.json: {{ include "soa.osUI.branding.json" . | quote }}
+  {{- with $l.svg }}
+  logo.svg: {{ . | quote }}
+  {{- end }}
+  {{- with $f.svg }}
+  favicon.svg: {{ . | quote }}
+  {{- end }}
+{{- end }}

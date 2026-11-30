@@ -897,6 +897,16 @@ and neither are model budgets (LiteLLM owns them; the OS reads its admin API).
 Hard-won, each from a real failure. Read before writing a route, a test, or an
 OAuth flow.
 
+**The product name is configuration, not a literal (2026-11-30).** `osUI.branding` (docs/ops/branding.md)
+reaches os-ui as a read-only mount read once by `core/kernel/branding.ts`; the pure rules (validation, the
+rejecting SVG check, WCAG contrast, token CSS) live in `core/kernel/branding-model.ts`, and the tenant override
+is PUBLISHED into the kernel by the admin settings store (GLUE-9). Three things punish a shortcut: a brand SVG
+is never inlined (only `<img src="/brand/logo.svg">`, served under a sandbox CSP — `dangerouslySetInnerHTML`
+of an operator's SVG is a stored XSS); a header value built from the name must go through `asciiSafe` (a
+non-ASCII byte turns every 401 into a 500, as the em-dash in the git realm once did); and a translated
+sentence takes `{product}` from `useBrand()`/`currentBrand()` — `core/kernel/branding-i18n.test.ts` fails on
+the literal. Ids (`serverInfo.name`, `soa-theme`, `sovereign-os://`, chart names) are not brand text.
+
 **`versions.<layer>.built` is a record, not proof the table exists (2026-11-29).** When the dev
 Polaris catalog lost its entries, "Northpeak Invoices" still showed Bronze/Silver/Gold as built, and
 re-materialize ran its publish CTAS straight into a raw `TrinoUserError(… SCHEMA_NOT_FOUND …)`. Before a

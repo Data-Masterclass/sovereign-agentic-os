@@ -312,6 +312,8 @@ test('RUN PATH: the agent RUN route derives a real default task, never "Test inv
 // Intentionally unauthenticated (documented). Each is NOT a session route:
 //   • auth/*         — the sign-in / sign-out / recover / verify endpoints themselves
 //   • health         — liveness probe (no data)
+//   • branding       — the brand in force (name, flags, colours; never SVG or tenant data): the sign-in page
+//                      shows it before anyone signs in (configurable branding, docs/ops/branding.md)
 //   • mcp, mcp/[tab] — gated by an OS-issued per-user Bearer token (not the cookie)
 //   • cube/models    — cluster-internal model-sync sidecar (governed tiers only; see its docstring)
 //   • agents/scheduled-run — gated by the shared service Bearer token (runtimeTokenOk)
@@ -319,6 +321,7 @@ test('RUN PATH: the agent RUN route derives a real default task, never "Test inv
 //     git hook have no session cookie); see the notes on each entry below
 const UNAUTHENTICATED_BY_DESIGN = new Set([
   'app/api/health/route.ts',
+  'app/api/branding/route.ts',
   'app/api/auth/verify/route.ts',
   'app/api/auth/logout/route.ts',
   'app/api/auth/recover/route.ts',

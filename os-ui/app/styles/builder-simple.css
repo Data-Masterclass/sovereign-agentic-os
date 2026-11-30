@@ -685,7 +685,7 @@
 .toast-error { border-left-color: var(--danger); }
 .toast-error .toast-icon { background: var(--danger); }
 .toast-info { border-left-color: var(--gold); }
-.toast-info .toast-icon { background: var(--gold); color: #20160a; }
+.toast-info .toast-icon { background: var(--gold); color: var(--on-gold); }
 
 /* The ✓ flash inside ActionButton after a successful async action. */
 .ab-done {

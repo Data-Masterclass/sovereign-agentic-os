@@ -8,6 +8,7 @@
 
 import { useState } from 'react';
 import { useServerMessage, useTranslations } from '@core/i18n/client';
+import { BrandAttribution, BrandMark, useBrand } from '@core/ui/BrandProvider';
 import Link from 'next/link';
 import { assessPasswordStrength } from '@core/kernel/password-strength';
 import { PasswordStrengthMeter } from '@core/ui/PasswordStrengthMeter';
@@ -16,6 +17,7 @@ import { PasswordStrengthMeter } from '@core/ui/PasswordStrengthMeter';
 
 export default function RecoverPage() {
   const t = useTranslations('home');
+  const brand = useBrand();
   const msg = useServerMessage();
   const [username, setUsername] = useState('');
   const [key, setKey] = useState('');
@@ -59,8 +61,13 @@ export default function RecoverPage() {
   return (
     <div className="signin-wrap">
       <div className="signin-card">
+        {/* A custom logo (sanitised, sandboxed, only ever an <img src>) above the wordmark. */}
+        {brand.hasLogo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="signin-logo" src="/brand/logo.svg" alt="" width={44} height={44} />
+        ) : null}
         <div className="signin-brand">
-          Sovereign <span className="accent">Agentic</span> OS
+          <BrandMark />
         </div>
 
         {done ? (
@@ -162,6 +169,7 @@ export default function RecoverPage() {
             </div>
           </>
         )}
+        <BrandAttribution />
       </div>
     </div>
   );

@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Motiv",
-    "body": "<strong>Světlý</strong> je výchozí — bílá obsahová plocha s černým a zlatým textem. <strong>Tmavý</strong> vrací barvy značky Sovereign Agentic (zlatá <code>#c8a24a</code> na <code>#0c0b0d</code>). Navigace zůstává tmavá v obou režimech. Tvoje volba se uloží na tomto zařízení.",
+    "body": "<strong>Světlý</strong> je výchozí — bílá obsahová plocha s černým a zlatým textem. <strong>Tmavý</strong> vrací barvy značky {product}. Navigace zůstává tmavá v obou režimech. Tvoje volba se uloží na tomto zařízení.",
     "light": "Světlý",
     "dark": "Tmavý",
     "default": "výchozí"
@@ -57,7 +57,7 @@
     "identityOnly": "Ví, kdo jsi"
   },
   "appConsent": {
-    "pageTitle": "Povolit aplikaci · Sovereign Agentic OS",
+    "pageTitle": "Povolit aplikaci · {product}",
     "title": "Povolit aplikaci {app} jednat tvým jménem?",
     "subtitle": "Doména {domain} · {env}",
     "envDev": "Dev",

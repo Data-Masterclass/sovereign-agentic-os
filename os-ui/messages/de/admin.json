@@ -35,14 +35,14 @@
     "codexS4": "<strong>Beende Codex vollständig (⌘Q)</strong> und öffne es wieder – nötig, damit Codex das Token übernimmt. Führe dann in einer neuen Unterhaltung <mono>{cmd}</mono> aus, um zu prüfen, dass <mono>{server}</mono> aktiv ist.",
     "detailsSummary": "Vollständige Einrichtung, Prüfung & Fehlerbehebung",
     "verify": "<strong>Im Terminal prüfen</strong> – führe <mono>{cmd}</mono> aus. Das Ergebnis sollte <mono>enabled: true</mono>, <mono>transport: streamable_http</mono>, deine Endpunkt-URL und <mono>bearer_token_env_var: {envVar}</mono> zeigen.",
-    "test": "<strong>Testen</strong> – in einer neuen Codex-Unterhaltung: <em>„Nutze Sovereign Agentic OS, um mich zu identifizieren und die für mein Konto verfügbaren Funktionen aufzulisten.“</em> Codex liefert deine delegierte Identität, Rolle, Domänen und Tools.",
+    "test": "<strong>Testen</strong> – in einer neuen Codex-Unterhaltung: <em>„Nutze {product}, um mich zu identifizieren und die für mein Konto verfügbaren Funktionen aufzulisten.“</em> Codex liefert deine delegierte Identität, Rolle, Domänen und Tools.",
     "updating": "<strong>Token aktualisieren</strong> – führe den Befehl <mono>{cmd}</mono> mit dem neuen Token erneut aus, beende Codex dann vollständig und öffne es wieder.",
     "afterRestart": "<strong>Nach einem Neustart deines Mac</strong> – macOS kann die launchctl-Variable löschen. Meldet Codex einen Authentifizierungsfehler, wiederhole Schritt 2 und starte Codex neu.",
     "troubleshooting": "<strong>Fehlerbehebung</strong> – wurde er falsch hinzugefügt, entferne ihn mit <mono>{removeCmd}</mono> und wiederhole die Schritte. Bei <mono>Unauthorized / HTTP 401</mono>: Prüfe, dass das Token gültig ist, in einfachen Anführungszeichen steht und die Variable genau <mono>{envVar}</mono> heißt; beende Codex dann und öffne es wieder. Nutze <strong>nicht</strong> <mono>{loginCmd}</mono> – das OS verwendet die obige Einrichtung mit persönlichem Bearer-Token.",
     "security": "Sicherheit: Wenn du das Token im Terminal eingibst, kann es im Shell-Verlauf landen – lösche den Eintrag danach oder nutze den freigegebenen Secret-Manager deiner Organisation.",
     "step4Title": "4 · Aus ChatGPT verbinden",
     "chatgptS1": "Öffne <strong>Settings</strong> → <strong>Connectors</strong> (aktiviere bei Nachfrage den <em>Developer mode</em>).",
-    "chatgptS2": "Klicke auf <strong>Add custom connector</strong> und gib ihm einen Namen (z. B. „Sovereign OS“).",
+    "chatgptS2": "Klicke auf <strong>Add custom connector</strong> und gib ihm einen Namen (z. B. „{shortName}“).",
     "chatgptS3": "Füge die Endpunkt-URL als <strong>MCP Server URL</strong> ein.",
     "chatgptS4": "Authentication → <strong>Access token / API key</strong> → füge dein <strong>persönliches Token</strong> von oben ein.",
     "chatgptS5": "Speichere und aktiviere es dann in den Tools des Chat-Eingabefelds. ChatGPT arbeitet jetzt als du, voll gesteuert.",
@@ -100,7 +100,7 @@
     "none": "Noch keine.",
     "sections": {
       "official": {
-        "title": "Offiziell – Sovereign Agentic OS",
+        "title": "Offiziell – {product}",
         "subtitle": "Die eigenen MCP-Server und Plattform-APIs des Produkts – die gesteuerte Oberfläche, die du einmal importierst und mit der du das ganze OS steuerst."
       },
       "stack": {
@@ -789,7 +789,10 @@
     "branding": {
       "title": "Branding",
       "displayNamePlaceholder": "Anzeigename",
-      "whiteLabel": "White-Label"
+      "whiteLabel": "White-Label",
+      "accent": "Akzentfarbe",
+      "locked": "Die Marke ist vom Betreiber festgelegt (Helm-Werte) und kann hier nicht geändert werden.",
+      "hint": "Name und Akzentfarbe gelten für alle Seiten und alle Nutzer; die übrigen Farben werden daraus abgeleitet."
     },
     "defaults": {
       "title": "Standards",
@@ -811,8 +814,7 @@
     },
     "localization": {
       "title": "Lokalisierung",
-      "locale": "Sprache",
-      "hint": "DE für das Data-Masterclass-Publikum."
+      "locale": "Sprache"
     },
     "modelRoles": {
       "title": "Modellrollen",
@@ -1275,7 +1277,7 @@
     },
     "passwordLabel": "Dein Passwort – jede Änderung an den Schlüsseln fragt erneut danach",
     "sheet": {
-      "title": "SOVEREIGN AGENTIC OS – WIEDERHERSTELLUNGSSCHLÜSSEL FÜR VERBINDUNGS-ZUGANGSDATEN",
+      "title": "{product} – WIEDERHERSTELLUNGSSCHLÜSSEL FÜR VERBINDUNGS-ZUGANGSDATEN",
       "installation": "Installation: {host}",
       "generated": "Erzeugt:      {at}",
       "keepOffline": "Bewahre ihn offline auf (Passwortmanager, Tresor). Er wird nur einmal angezeigt und NICHT vom OS gespeichert.",

@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Thème",
-    "body": "<strong>Clair</strong> est le thème par défaut : une zone de contenu blanche avec du texte noir et or. <strong>Sombre</strong> rétablit la palette de la marque Sovereign Agentic (or <code>#c8a24a</code> sur <code>#0c0b0d</code>). La navigation reste sombre dans les deux modes. Ton choix est enregistré sur cet appareil.",
+    "body": "<strong>Clair</strong> est le thème par défaut : une zone de contenu blanche avec du texte noir et or. <strong>Sombre</strong> rétablit la palette de la marque {product}. La navigation reste sombre dans les deux modes. Ton choix est enregistré sur cet appareil.",
     "light": "Clair",
     "dark": "Sombre",
     "default": "par défaut"
@@ -57,7 +57,7 @@
     "identityOnly": "Sait qui tu es"
   },
   "appConsent": {
-    "pageTitle": "Autoriser l'app · Sovereign Agentic OS",
+    "pageTitle": "Autoriser l'app · {product}",
     "title": "Autoriser {app} à agir en ton nom ?",
     "subtitle": "Domaine {domain} · {env}",
     "envDev": "Dev",

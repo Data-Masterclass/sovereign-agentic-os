@@ -4,6 +4,8 @@
 import 'server-only';
 import net from 'node:net';
 import tls from 'node:tls';
+import { currentBrand } from '@core/kernel/branding';
+import { DEFAULT_PRODUCT_NAME, contrastRatio } from '@core/kernel/branding-model';
 
 /**
  * Outbound mail — a small, dependency-free, PLUGGABLE mailer for transactional
@@ -151,30 +153,48 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * The configured brand for mail (core/kernel/branding.ts): the name (plain for text, escaped for HTML), the
+ * wordmark and the accent colour of this dark template. With nothing configured these are exactly the
+ * built-in values, so the mail is byte-identical (core/infra/mailer-branding.test.ts pins it).
+ */
+function mailBrand(): { name: string; wordmark: string; accent: string; ink: string } {
+  const brand = currentBrand();
+  const accent = brand.colors.primary.dark ?? brand.colors.primary.light ?? '#c8a24a';
+  // The button label: the built-in near-black, or white when that does not reach 3:1 on the brand colour.
+  const ink = contrastRatio('#141210', accent) >= 3 ? '#141210' : '#ffffff';
+  const wordmark =
+    brand.productName === DEFAULT_PRODUCT_NAME
+      ? `Sovereign <span style="color:${accent}">Agentic</span> OS`
+      : escapeHtml(brand.productName);
+  return { name: brand.productName, wordmark, accent, ink };
+}
+
 function verificationMail(to: string, link: string, from: string): OutgoingMail {
   const safeLink = escapeHtml(link);
+  const b = mailBrand();
   const text = [
-    'Welcome to Sovereign Agentic OS.',
+    `Welcome to ${b.name}.`,
     '',
     'Confirm your email address to finish setting up your account:',
     link,
     '',
     'If you did not request this, you can ignore this message.',
     '',
-    '— Sovereign Agentic OS',
+    `— ${b.name}`,
   ].join('\n');
   const html = [
     '<!doctype html><html><body style="margin:0;background:#141210;padding:32px 0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#e8e2d6">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">',
     '<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#1d1a16;border:1px solid #2c2820;border-radius:14px;overflow:hidden">',
     '<tr><td style="padding:28px 32px 8px">',
-    '<div style="font-size:18px;font-weight:600;letter-spacing:.2px">Sovereign <span style="color:#c8a24a">Agentic</span> OS</div>',
+    `<div style="font-size:18px;font-weight:600;letter-spacing:.2px">${b.wordmark}</div>`,
     '</td></tr>',
     '<tr><td style="padding:8px 32px 0;font-size:15px;line-height:1.6;color:#cfc8ba">',
     'Confirm your email address to finish setting up your account.',
     '</td></tr>',
     '<tr><td style="padding:24px 32px">',
-    `<a href="${safeLink}" style="display:inline-block;background:#c8a24a;color:#141210;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:9px;font-size:14px">Verify email</a>`,
+    `<a href="${safeLink}" style="display:inline-block;background:${b.accent};color:${b.ink};text-decoration:none;font-weight:600;padding:11px 20px;border-radius:9px;font-size:14px">Verify email</a>`,
     '</td></tr>',
     '<tr><td style="padding:0 32px 28px;font-size:12px;line-height:1.6;color:#8c857a">',
     `If the button doesn't work, paste this link into your browser:<br><span style="color:#a79f92">${safeLink}</span>`,
@@ -182,12 +202,13 @@ function verificationMail(to: string, link: string, from: string): OutgoingMail 
     '</td></tr>',
     '</table></td></tr></table></body></html>',
   ].join('');
-  return { to, from, subject: 'Verify your email — Sovereign Agentic OS', text, html };
+  return { to, from, subject: `Verify your email — ${b.name}`, text, html };
 }
 
 /** A branded transactional notification (scheduled report / fired alert). */
 function notificationMail(to: string, subject: string, bodyLines: string[], from: string): OutgoingMail {
-  const text = [...bodyLines, '', '— Sovereign Agentic OS'].join('\n');
+  const b = mailBrand();
+  const text = [...bodyLines, '', `— ${b.name}`].join('\n');
   const body = bodyLines
     .map((l) => `<p style="margin:0 0 10px;font-size:15px;line-height:1.6;color:#cfc8ba">${escapeHtml(l)}</p>`)
     .join('');
@@ -196,7 +217,7 @@ function notificationMail(to: string, subject: string, bodyLines: string[], from
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">',
     '<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#1d1a16;border:1px solid #2c2820;border-radius:14px;overflow:hidden">',
     '<tr><td style="padding:28px 32px 8px">',
-    '<div style="font-size:18px;font-weight:600;letter-spacing:.2px">Sovereign <span style="color:#c8a24a">Agentic</span> OS</div>',
+    `<div style="font-size:18px;font-weight:600;letter-spacing:.2px">${b.wordmark}</div>`,
     '</td></tr>',
     `<tr><td style="padding:8px 32px 4px;font-size:16px;font-weight:600;color:#e8e2d6">${escapeHtml(subject)}</td></tr>`,
     `<tr><td style="padding:8px 32px 28px">${body}</td></tr>`,

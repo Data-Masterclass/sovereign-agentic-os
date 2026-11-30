@@ -35,14 +35,14 @@
     "codexS4": "Fully <strong>quit Codex (⌘Q)</strong> and reopen it — required so Codex picks up the token. Then run <mono>{cmd}</mono> in a new conversation to confirm <mono>{server}</mono> is active.",
     "detailsSummary": "Full setup, verification & troubleshooting",
     "verify": "<strong>Verify from Terminal</strong> — run <mono>{cmd}</mono>. The result should show <mono>enabled: true</mono>, <mono>transport: streamable_http</mono>, your endpoint URL, and <mono>bearer_token_env_var: {envVar}</mono>.",
-    "test": "<strong>Test it</strong> — in a new Codex conversation: <em>“Use Sovereign Agentic OS to identify me and list the capabilities available to my account.”</em> Codex returns your delegated identity, role, domains, and tools.",
+    "test": "<strong>Test it</strong> — in a new Codex conversation: <em>“Use {product} to identify me and list the capabilities available to my account.”</em> Codex returns your delegated identity, role, domains, and tools.",
     "updating": "<strong>Updating the token</strong> — re-run the <mono>{cmd}</mono> command with the new token, then fully quit and reopen Codex.",
     "afterRestart": "<strong>After restarting your Mac</strong> — macOS may clear the launchctl variable. If Codex reports an auth error, re-run step 2 and restart Codex.",
     "troubleshooting": "<strong>Troubleshooting</strong> — if it was added incorrectly, remove it with <mono>{removeCmd}</mono> and repeat the steps. On <mono>Unauthorized / HTTP 401</mono>: confirm the token is valid, wrapped in single quotes, and the variable is named exactly <mono>{envVar}</mono>; then quit and reopen Codex. Do <strong>not</strong> use <mono>{loginCmd}</mono> — the OS uses the personal bearer-token setup above.",
     "security": "Security: typing the token in Terminal may store it in your shell history — clear that entry afterward, or use your organisation’s approved secret manager.",
     "step4Title": "4 · Connect from ChatGPT",
     "chatgptS1": "Open <strong>Settings</strong> → <strong>Connectors</strong> (enable <em>Developer mode</em> if asked).",
-    "chatgptS2": "Click <strong>Add custom connector</strong> and give it a name (e.g. “Sovereign OS”).",
+    "chatgptS2": "Click <strong>Add custom connector</strong> and give it a name (e.g. “{shortName}”).",
     "chatgptS3": "Paste the endpoint URL as the <strong>MCP Server URL</strong>.",
     "chatgptS4": "Authentication → <strong>Access token / API key</strong> → paste your <strong>personal token</strong> from above.",
     "chatgptS5": "Save, then enable it in the chat composer’s tools. ChatGPT now works as you, fully governed.",
@@ -100,7 +100,7 @@
     "none": "None yet.",
     "sections": {
       "official": {
-        "title": "Official — Sovereign Agentic OS",
+        "title": "Official — {product}",
         "subtitle": "The product's own MCP servers and platform APIs — the governed surface you import once and drive the whole OS from."
       },
       "stack": {
@@ -789,7 +789,10 @@
     "branding": {
       "title": "Branding",
       "displayNamePlaceholder": "display name",
-      "whiteLabel": "White-label"
+      "whiteLabel": "White-label",
+      "accent": "Accent colour",
+      "locked": "The brand is fixed by the operator (Helm values) and cannot be changed here.",
+      "hint": "The name and accent apply to every page for everyone; colours derive the rest of the palette."
     },
     "defaults": {
       "title": "Defaults",
@@ -811,8 +814,7 @@
     },
     "localization": {
       "title": "Localization",
-      "locale": "Locale",
-      "hint": "DE for the Data Masterclass audience."
+      "locale": "Locale"
     },
     "modelRoles": {
       "title": "Model roles",
@@ -1275,7 +1277,7 @@
     },
     "passwordLabel": "Your password — every change to the keys asks for it again",
     "sheet": {
-      "title": "SOVEREIGN AGENTIC OS — RECOVERY KEY FOR CONNECTION CREDENTIALS",
+      "title": "{product} — RECOVERY KEY FOR CONNECTION CREDENTIALS",
       "installation": "Installation: {host}",
       "generated": "Generated:    {at}",
       "keepOffline": "Keep this offline (a password manager, a safe). It is shown once and is NOT stored by the OS.",

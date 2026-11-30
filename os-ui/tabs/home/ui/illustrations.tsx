@@ -11,9 +11,10 @@
  */
 import type { PathId } from '@tabs/home/lib/launcher';
 
-const GOLD = '#c8a24a';
-const GOLD_LT = '#e7cd86';
-const TEAL = '#1f8f88';
+// Brand tokens (configurable branding): CSS custom properties resolve in SVG presentation attributes.
+const GOLD = 'var(--gold)';
+const GOLD_LT = 'var(--gold-light)';
+const TEAL = 'var(--teal)';
 const NAVY = '#0f406d';
 const INK = '#2a2620';
 const MAGENTA = '#ff5fb0';

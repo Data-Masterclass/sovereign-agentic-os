@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Motyw",
-    "body": "<strong>Jasny</strong> jest domyślny — biały obszar treści z czarnym i złotym tekstem. <strong>Ciemny</strong> przywraca paletę marki Sovereign Agentic (złoto <code>#c8a24a</code> na <code>#0c0b0d</code>). Nawigacja pozostaje ciemna w obu trybach. Twój wybór zapisuje się na tym urządzeniu.",
+    "body": "<strong>Jasny</strong> jest domyślny — biały obszar treści z czarnym i złotym tekstem. <strong>Ciemny</strong> przywraca paletę marki {product}. Nawigacja pozostaje ciemna w obu trybach. Twój wybór zapisuje się na tym urządzeniu.",
     "light": "Jasny",
     "dark": "Ciemny",
     "default": "domyślny"
@@ -57,7 +57,7 @@
     "identityOnly": "Wie, kim jesteś"
   },
   "appConsent": {
-    "pageTitle": "Zezwól aplikacji · Sovereign Agentic OS",
+    "pageTitle": "Zezwól aplikacji · {product}",
     "title": "Pozwolić {app} działać w Twoim imieniu?",
     "subtitle": "Domena {domain} · {env}",
     "envDev": "Dev",

@@ -45,7 +45,7 @@
   white-space: nowrap;
 }
 .mcp-cta-btn:hover {
-  background: rgba(200, 162, 74, 0.2);
+  background: color-mix(in srgb, var(--gold) 20%, transparent);
   border-color: var(--gold);
 }
 .mcp-cta-btn .tut-link-spark { color: var(--teal); font-size: 11px; }
