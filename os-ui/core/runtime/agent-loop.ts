@@ -31,7 +31,7 @@ import { ensureModelLimitsFresh } from '@core/models/model-limits-live';
 import { renderPageContext, type PageContext } from '@core/runtime/page-context';
 import { createTurnLedger, type ModelTrace } from '@core/runtime/turn-ledger';
 import { completeWithEscalation, isSpendLimit } from '@core/runtime/escalate';
-import { createToolLoader, ENABLE_TOOLS, toolsetBlock } from '@core/runtime/chat-tools';
+import { createToolLoader, ENABLE_TOOLS, toolsetBlock, assistantToolsPolicy, policyPermits, policyRefusal } from '@core/runtime/chat-tools';
 import { DELEGATE_TOOL, DELEGATE_TOOL_SPEC, ESCALATE_TOOL, ESCALATE_TOOL_SPEC, newTurnDelegations, runDelegateTool } from '@core/runtime/delegate';
 import { loadExternalTools, externalPromptBlock, externalClassifier, withExternalTools, EXTRACT_WRITE_TOOLS } from '@core/runtime/external-mcp';
 
@@ -434,10 +434,12 @@ export async function runOsAssistant(input: RunOsAssistantInput): Promise<OsAssi
   // `enable_tools` this turn), not the whole registry: the definitions were ~95% of a turn's input. A save-as turn offers
   // only its one tool.
   const tabOf = (name: string) => ALL_MCP_TOOLS.find((t) => t.name === name)?.tab;
-  const loader = createToolLoader({ roleTools, tabOf, tab: input.tab, alwaysOffered: new Set([...external.specs.map((t) => t.name), ...(external.any ? EXTRACT_WRITE_TOOLS : [])]) });
+  const toolsPolicy = assistantToolsPolicy();
+  const loader = createToolLoader({ roleTools, tabOf, tab: input.tab, policy: toolsPolicy, alwaysOffered: new Set([...external.specs.map((t) => t.name), ...(external.any ? EXTRACT_WRITE_TOOLS : [])]) });
   const localSpecs: ToolSpec[] = [workerLeads ? ESCALATE_TOOL_SPEC : DELEGATE_TOOL_SPEC];
   // Offered this turn = the loader's set plus the one lead tool; a call to a tool outside it is refused before the gate.
-  const offeredTools = (): ToolSpec[] => (only ? roleTools.filter((t) => only.has(t.name)) : [...loader.offered(), ...localSpecs]);
+  // A save-as turn's one tool is still subject to the operator's allow/deny.
+  const offeredTools = (): ToolSpec[] => (only ? roleTools.filter((t) => only.has(t.name) && policyPermits(toolsPolicy, t.name)) : [...loader.offered(), ...localSpecs]);
   const turnDelegations = newTurnDelegations();
   const stepResults: { tool: string; text: string }[] = [];
   // A pin makes a failed delegation escalate to the PIN (the admin's choice of lead), else to the strong role.
@@ -478,7 +480,9 @@ export async function runOsAssistant(input: RunOsAssistantInput): Promise<OsAssi
         refusedByInner: (tool) => !roleToolNames.has(tool),
         // A save-as turn closes everything but its one tool, even a write the role may use.
         closed: (tool: string) => {
-          if (only) return only.has(tool) ? null : `${tool} is not available for this action`;
+          if (only) return !only.has(tool) ? `${tool} is not available for this action` : policyPermits(toolsPolicy, tool) ? null : policyRefusal(tool);
+          // A tool the operator removed (osUI.assistant.tools allow/deny) is refused as such, not as "load it first".
+          if (roleToolNames.has(tool) && !policyPermits(toolsPolicy, tool)) return policyRefusal(tool);
           // A tool the role may use but this call did not offer is refused BEFORE the confirm gate: nothing is parked or run.
           if (roleToolNames.has(tool) && !loader.isLoaded(tool)) {
             return `tool_not_loaded: ${tool} is not loaded this turn. Call ${ENABLE_TOOLS} with its toolset (${tabOf(tool) ?? 'see the TOOLS section'}) first.`;

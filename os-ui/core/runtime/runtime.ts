@@ -34,6 +34,7 @@ import { gatewayFetch } from '@core/adapters/litellm/gateway-fetch';
 import { inputBudget, modelContext } from '@core/models/context-windows';
 import { ensureModelLimitsFresh } from '@core/models/model-limits-live';
 import { withReasoningRetry } from '@core/runtime/reasoning-budget';
+import { assistantToolsPolicy, policyPermits, policyRefusal } from '@core/runtime/chat-tools';
 import { detectTextToolCall } from '@core/runtime/text-tool-call';
 import { wireSampling } from '@core/models/model-sampling';
 import { answerLanguageInstruction } from '@core/i18n/answer-language';
@@ -598,9 +599,10 @@ export async function runTabAgent(input: RunTabAgentInput): Promise<TabAgentResu
   if (!injected) await ensureModelLimitsFresh();
   const ctx = modelContext(runModel);
   const allow = input.toolNames ? new Set(input.toolNames) : null;
-  const specs = allow
-    ? tabToolSpecs(input.user, input.tab).filter((t) => allow.has(t.name))
-    : tabToolSpecs(input.user, input.tab);
+  // The operator's allow/deny (osUI.assistant.tools) applies here too; `mode` does not (a tab agent has its tab's
+  // fixed set and no `enable_tools`). See `chat-tools.ts`.
+  const toolsPolicy = assistantToolsPolicy();
+  const specs = tabToolSpecs(input.user, input.tab).filter((t) => (!allow || allow.has(t.name)) && policyPermits(toolsPolicy, t.name));
   const conversationId = input.confirm?.conversationId ?? `srv-${randomBytes(16).toString('hex')}`;
   const surface: ConfirmSurface = input.confirm?.surface ?? `tab:${input.tab}`;
   const roleToolNames = new Set(tabToolSpecs(input.user, input.tab).map((t) => t.name));
@@ -611,7 +613,8 @@ export async function runTabAgent(input: RunTabAgentInput): Promise<TabAgentResu
       conversationId,
       surface,
       // A tool outside this mode's allowlist is refused, not offered for confirmation.
-      ...(allow ? { closed: (tool: string) => (allow.has(tool) ? null : `${tool} is not available in this mode`) } : {}),
+      // A tool the operator's allow/deny removed is refused the same way.
+      closed: (tool: string) => (allow && !allow.has(tool) ? `${tool} is not available in this mode` : policyPermits(toolsPolicy, tool) ? null : policyRefusal(tool)),
       // A tool this user's role cannot use is refused by the governed door with its typed error.
       refusedByInner: (tool) => !roleToolNames.has(tool),
     },

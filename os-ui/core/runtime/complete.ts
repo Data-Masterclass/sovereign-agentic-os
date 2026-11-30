@@ -16,7 +16,7 @@ import { noteDeprecatedAlias } from '@core/models/role-mapping';
 import { checkCap } from '@core/policy/cost';
 import { outputCeiling } from '@core/models/context-windows';
 import { catalogLimit } from '@core/models/model-limits';
-import { ReasoningBudgetExhaustedError } from '@core/runtime/reasoning-budget';
+import { ReasoningBudgetExhaustedError, retryOutputCap } from '@core/runtime/reasoning-budget';
 import type { ReasoningEffort } from '@core/runtime/agentic';
 
 /**
@@ -176,8 +176,10 @@ export function liteLlmAssistantCaller(): AssistantCaller {
     // A reasoning model that spent its whole budget thinking: ask once more, larger, within the model's max output.
     // `low` for a model that honours levels; thinking OFF (`none`) for a toggle-only model (Ollama), which ignores `low`.
     const target = catalogLimit(req.model)?.target ?? req.model;
-    const next = outputCeiling(req.model);
-    const second = await post(next, catalogLimit(req.model)?.reasoningControl === 'toggle' ? 'none' : 'low');
+    const toggle = catalogLimit(req.model)?.reasoningControl === 'toggle';
+    // A toggle model's bigger cap must still fit the window next to the input (`retryOutputCap`).
+    const next = toggle ? Math.max(1, retryOutputCap(req.model, Math.ceil(JSON.stringify(req.messages).length / 4))) : outputCeiling(req.model);
+    const second = await post(next, toggle ? 'none' : 'low');
     if (second.content) return second.content;
     if (second.length && second.reasoned) throw new ReasoningBudgetExhaustedError(second.tokens, req.model, target, next);
     return second.content;

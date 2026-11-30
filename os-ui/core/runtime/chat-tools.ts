@@ -22,6 +22,11 @@
  *     filter, to what is offered AND to what may be loaded: they only ever REMOVE tools. `enable_tools` is mandatory
  *     (it is read-only and the only way to reach a toolset; without it a small set is a dead end), so `deny` and
  *     `allow` never remove it.
+ *   - WHERE: `mode` shapes the assistant (`agent-loop.ts`, the Home and in-tab chat) only. `allow` / `deny` apply to
+ *     every assistant-model path that offers OS tools: that assistant, its save-as turn (`onlyTools`), and the tab
+ *     agents (`runTabAgent`: agent chat, app chat). Tab agents keep their tab's fixed set (they have no `enable_tools`
+ *     to load more, so a smaller mode would strand them). Agent systems (the engine) offer their own spec'd tools and
+ *     are not covered.
  */
 import type { ToolSpec } from '@core/runtime/agentic';
 
@@ -67,6 +72,35 @@ export function assistantToolsPolicy(env: Record<string, string | undefined> = p
   const kept = denyList.filter((n) => MANDATORY_CHAT_TOOLS.includes(n));
   if (kept.length) warnPolicyOnce(`ASSISTANT_TOOLS_DENY names ${kept.join(', ')}, which is mandatory (the only way to load a toolset); it stays offered.`);
   return { mode, allow: allowList.length ? new Set(allowList) : null, deny: new Set(denyList.filter((n) => !MANDATORY_CHAT_TOOLS.includes(n))) };
+}
+
+/** Does the operator's allow/deny let this tool be offered? Mandatory tools always pass. */
+export function policyPermits(policy: AssistantToolsPolicy, name: string): boolean {
+  if (MANDATORY_CHAT_TOOLS.includes(name)) return true;
+  return !policy.deny.has(name) && (policy.allow === null || policy.allow.has(name));
+}
+
+/** The refusal for a tool the operator's allow/deny removed (the model is told plainly; nothing is parked or run). */
+export const policyRefusal = (name: string): string => `tool_disabled: ${name} is disabled by the operator (osUI.assistant.tools allow/deny).`;
+
+/**
+ * Names in ASSISTANT_TOOLS_ALLOW / _DENY that are not tools of this build: one warning each (once per process), so a
+ * typo does not silently allow nothing or deny nothing. Returns the warnings. Called at boot (`instrumentation.ts`)
+ * with the registry's names; an external connection's tool (namespaced per user connection) is not in the registry
+ * and is reported too, with that caveat in the text.
+ */
+export function warnUnknownPolicyTools(known: Iterable<string>, policy: AssistantToolsPolicy = assistantToolsPolicy()): string[] {
+  const reg = new Set(known);
+  const out: string[] = [];
+  for (const [key, set] of [['ASSISTANT_TOOLS_ALLOW', policy.allow], ['ASSISTANT_TOOLS_DENY', policy.deny]] as const) {
+    for (const n of set ?? []) {
+      if (reg.has(n) || MANDATORY_CHAT_TOOLS.includes(n)) continue;
+      const text = `${key} names "${n}", which is not a tool of this build (a typo? It has no effect; an external connection's tool is only known per user).`;
+      out.push(text);
+      warnPolicyOnce(text);
+    }
+  }
+  return out;
 }
 
 /** A description cut to its first sentence (max 160 chars): the cheap shortening the `minimal` mode applies. */
@@ -149,7 +183,7 @@ export function createToolLoader(input: {
   const core = new Set(policy.mode === 'minimal' ? CHAT_MINIMAL_TOOLS : CHAT_CORE_TOOLS);
   const inRole = new Set(input.roleTools.map((t) => t.name));
   // The operator's allow/deny, applied AFTER the role: it can only remove.
-  const permitted = (name: string): boolean => !policy.deny.has(name) && (policy.allow === null || policy.allow.has(name));
+  const permitted = (name: string): boolean => policyPermits(policy, name);
   const isLoaded = (name: string): boolean => {
     if (name === ENABLE_TOOLS) return true;
     if (!inRole.has(name) || !permitted(name)) return false;

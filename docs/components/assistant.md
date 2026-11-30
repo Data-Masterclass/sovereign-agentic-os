@@ -35,9 +35,17 @@ Rendered as `ASSISTANT_TOOLS_MODE`, `ASSISTANT_TOOLS_ALLOW`, `ASSISTANT_TOOLS_DE
 - **`minimal`** offers `whoami`, `find`, `get_guide`, `query_data`, `search_knowledge`, `search_files` (those the
   role has), no tab tools up front, and cuts each description to its first sentence. Everything else stays one
   `enable_tools({"toolsets":[...]})` call away, and the prompt lists the toolset names only.
+- **Where it applies.** `mode` shapes the assistant (Home and in-tab chat, `agent-loop.ts`) only. `allow` / `deny`
+  apply to the assistant, its save-as turn (one fixed tool), and the tab agents (`runTabAgent`: agent chat and app
+  chat). A tab agent keeps its tab's fixed tool set: it has no `enable_tools`, so a smaller mode would leave it unable
+  to act. Agent systems (the engine) offer their own specified tools and are not covered.
 - **`allow` / `deny`** apply AFTER the role filter, to what is offered and to what `enable_tools` may load. They can
   only remove tools: a name the role may not use is never offered, whatever `allow` says. A call to a removed tool is
-  refused with `tool_not_loaded` before the confirm gate.
+  refused with `tool_disabled: <tool> is disabled by the operator` before the confirm gate, so nothing is parked or
+  run.
+- **Typos.** At boot os-ui checks every `allow` / `deny` name against the tool registry and logs one warning per
+  unknown name (`[assistant] ASSISTANT_TOOLS_DENY names "query_dta", which is not a tool of this build ...`). An
+  external connection's tool is per user and not in the registry, so it is reported too; the warning says so.
 - **Mandatory: `enable_tools`.** It is read-only (it changes which definitions are offered, not what is allowed) and
   is the only way to reach a toolset; without it a small set would be a dead end. `deny`/`allow` never remove it.
   The lead tool (`delegate_to_worker`, or `escalate_to_strong` in cost-saving mode) is outside this policy.
@@ -51,8 +59,9 @@ A reasoning model can spend its whole `max_tokens` on thinking and write nothing
 - A model that honours `reasoning_effort` levels: the retry asks for `low` (and raises a tight cap). Unchanged.
 - A model whose thinking is only on/off: LiteLLM 1.109.1 maps `low`/`medium`/`high` to Ollama `think: true` and
   `none` to `think: false` (`litellm/llms/ollama/common_utils.py`, `ollama_think`), so `low` changes nothing. For
-  these the retry sends `reasoning_effort: none` (thinking off) and raises `max_tokens` to the model's
-  `max_output_tokens`. A model is treated as on/off when its LiteLLM model is `ollama/...` or `ollama_chat/...`
+  these the retry sends `reasoning_effort: none` (thinking off) and raises `max_tokens` toward the model's
+  `max_output_tokens`, clamped to `contextWindow − estimated input − safety margin` (the input was budgeted against
+  the normal reserve only) and never below the previous cap. A model is treated as on/off when its LiteLLM model is `ollama/...` or `ollama_chat/...`
   (not `gpt-oss`, which Ollama gives real levels), or when its `model_info` sets `supports_reasoning_effort: false`
   (`true` overrides the Ollama detection). Several deployments behind one name count as on/off only if all are.
 

@@ -26,7 +26,7 @@
  *     (the engine's own retry), and an empty reply from a model that did not reason (the engine's nudge).
  */
 import type { LlmCall, LlmCompletion, LlmRequest, ReasoningEffort } from '@core/runtime/agentic';
-import { modelContext, outputCeiling } from '@core/models/context-windows';
+import { modelContext, outputCeiling, safetyHeadroom } from '@core/models/context-windows';
 import { catalogLimit } from '@core/models/model-limits';
 
 /** The retry asks for this many times the budget that was exhausted. */
@@ -62,13 +62,29 @@ export function reasoningTokensOf(c: LlmCompletion): number {
  * What to change for the ONE retry, given the model and the first call; `null` = nothing left to change.
  * Shared by `withReasoningRetry` and the assistant caller (`complete.ts`).
  */
-export function reasoningRetryPlan(model: string, used: number | undefined, firstEffort: ReasoningEffort | undefined): { maxTokens: number; effort?: ReasoningEffort } | null {
+/** A ~4 chars/token estimate of what a request sends as input (messages and tool definitions). */
+export function estimateRequestTokens(req: Pick<LlmRequest, 'messages' | 'tools'>): number {
+  return Math.ceil((JSON.stringify(req.messages ?? []).length + JSON.stringify(req.tools ?? []).length) / 4);
+}
+
+/**
+ * The biggest `max_tokens` a toggle-model retry may ask for: the model's max output, but never so much that
+ * input + output passes the window (`contextWindow − input − safetyHeadroom`): the input was budgeted against the
+ * normal reserve only. Never below the previous cap (`floor`).
+ */
+export function retryOutputCap(model: string, inputTokens: number, floor = 0): number {
+  const ctx = modelContext(model);
+  const room = ctx.contextWindow - inputTokens - safetyHeadroom(ctx.contextWindow);
+  return Math.max(floor, Math.min(outputCeiling(model), room));
+}
+
+export function reasoningRetryPlan(model: string, used: number | undefined, firstEffort: ReasoningEffort | undefined, inputTokens = 0): { maxTokens: number; effort?: ReasoningEffort } | null {
   const ctx = modelContext(model);
   const ceiling = outputCeiling(model);
   if (catalogLimit(model)?.reasoningControl === 'toggle') {
-    // Levels are ignored: switch thinking OFF and give the answer the model's whole output room.
+    // Levels are ignored: switch thinking OFF and give the answer the model's output room that still fits the window.
     const effort: ReasoningEffort | undefined = firstEffort === 'none' ? undefined : 'none';
-    const next = Math.max(used ?? 0, ceiling);
+    const next = Math.max(1, retryOutputCap(model, inputTokens, used ?? 0));
     if (effort === undefined && next <= (used ?? 0)) return null;
     return { maxTokens: next, ...(effort ? { effort } : {}) };
   }
@@ -98,7 +114,7 @@ export function withReasoningRetry(call: LlmCall): LlmCall {
     const target = catalogLimit(req.model)?.target ?? req.model;
     const spent = reasoningTokensOf(first);
     const used = req.maxTokens && req.maxTokens > 0 ? req.maxTokens : undefined;
-    const plan = reasoningRetryPlan(req.model, used, req.reasoningEffort);
+    const plan = reasoningRetryPlan(req.model, used, req.reasoningEffort, estimateRequestTokens(req));
     // Nothing left to change: the precise failure at once.
     if (!plan) throw new ReasoningBudgetExhaustedError(spent, req.model, target, used);
     const { maxTokens: next, effort } = plan;
