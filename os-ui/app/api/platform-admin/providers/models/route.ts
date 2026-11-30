@@ -45,6 +45,8 @@ export async function POST(req: Request) {
       preset: s('preset') ?? '', provider: s('provider'), connection: s('connection') ?? '', model: s('model') ?? '',
       alias: s('alias') ?? '', mode: task === 'embedding' ? 'embedding' : 'chat',
       inputPerM: num(b.inputPerM), outputPerM: num(b.outputPerM),
+      // Optional context window / output ceiling → LiteLLM model_info (validated in registerProviderModel).
+      maxInputTokens: num(b.maxInputTokens), maxOutputTokens: num(b.maxOutputTokens),
     });
     if (!r.ok) return NextResponse.json({ error: r.message, code: r.code }, { status: r.status });
     // The same prices in the OS price book, so Monitoring shows the cost LiteLLM books.

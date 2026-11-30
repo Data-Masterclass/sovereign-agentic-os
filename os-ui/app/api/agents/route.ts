@@ -23,13 +23,15 @@ type AgentDef = {
   optional: boolean;
 };
 
+// The agent engine runs INSIDE os-ui since the engine rebuild (no `sample-agent` Service to
+// probe any more): it is reported by the in-OS branch of probe(), up whenever this route answers.
 const AGENTS: AgentDef[] = [
   {
-    key: 'sample-agent',
-    name: 'Sample RAG agent',
-    role: 'retrieve → generate → trace (talk-to-your-data backbone, under Data)',
-    runtime: 'LangGraph',
-    url: `${config.sampleAgentUrl}/health`,
+    key: 'agent-engine',
+    name: 'Agent engine (in os-ui)',
+    role: 'runs the assistant and every agent system in-process (governed tools, LiteLLM models)',
+    runtime: 'LangGraph (in-process)',
+    url: 'in-os://agent-engine',
     optional: false,
   },
 ];
@@ -55,7 +57,7 @@ async function probe(a: AgentDef) {
   // An in-OS supervisor runs inside the OS UI process (governed tools via
   // lib/agent-governed), so it has no separate /health to probe.
   if (a.url.startsWith('in-os://')) {
-    return { key: a.key, name: a.name, role: a.role, runtime: a.runtime, optional: a.optional, up: true, detail: 'in-OS supervisor' };
+    return { key: a.key, name: a.name, role: a.role, runtime: a.runtime, optional: a.optional, up: true, detail: 'in-OS engine' };
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 2500);

@@ -27,8 +27,10 @@ type Probe = {
   okStatuses?: number[];
 };
 
+// No "Agent core" probe: the LangGraph `sample-agent` Service is gone since the engine rebuild
+// (agents and the assistant run INSIDE os-ui), so probing sample-agent:8000 only ever showed
+// "Agent core (Timeout)". The engine is up exactly when this code answers.
 const PROBES: Probe[] = [
-  { key: 'sample-agent', label: 'Agent core', url: `${config.sampleAgentUrl}/health` },
   { key: 'query-tool', label: 'Lakehouse', url: `${config.queryToolUrl}/health` },
   { key: 'opensearch', label: 'Retrieval', url: opensearchRequestUrl('/_cluster/health'), headers: opensearchAuthHeaders },
   { key: 'litellm', label: 'Gateway', url: `${config.litellmUrl}/health/liveliness` },

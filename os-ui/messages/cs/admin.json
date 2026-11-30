@@ -404,6 +404,10 @@
     "inTitle": "Cena vstupu za 1 mil. tokenů. Bez cen gateway účtuje neznámý model za 0 a žádný rozpočet klíče se nespustí (modely, které LiteLLM zná, jako Mistral, už ceny mají).",
     "outPlaceholder": "výstup / 1 mil. tok.",
     "outTitle": "Cena výstupu za 1 mil. tokenů.",
+    "maxInputPlaceholder": "Max. vstupních tokenů (volitelné)",
+    "maxInputTitle": "Kontextové okno modelu v tokenech. Nech prázdné, pokud LiteLLM model už zná; nastav ho pro lokální model (Ollama, vLLM), aby OS věděl, kdy zkracovat.",
+    "maxOutputPlaceholder": "Max. výstupních tokenů (volitelné)",
+    "maxOutputTitle": "Nejvíce tokenů, které model smí vytvořit v jedné odpovědi.",
     "register": "5 · Zaregistrovat model",
     "testFirst": "Nejdřív otestuj připojení"
   },

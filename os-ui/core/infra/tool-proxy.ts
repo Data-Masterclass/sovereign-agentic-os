@@ -450,7 +450,37 @@ export function rewriteSetCookie(cookie: string, basePath: string): string {
   return out;
 }
 
-/** Build the transformed response headers (frame-strip + CSP + Location + Set-Cookie). */
+/**
+ * Response headers that describe the upstream HOP, not the body we hand the browser. Node's
+ * fetch (undici) transparently decodes gzip/deflate/br/zstd, so the body we re-stream is
+ * already plain bytes: forwarding the upstream `Content-Encoding` makes the browser try to
+ * decode it a second time (ERR_CONTENT_DECODING_FAILED on /tools/langfuse/), and the upstream
+ * `Content-Length` is the COMPRESSED length, which would truncate the decoded body. Hop-by-hop
+ * headers (RFC 9110 §7.6.1) never cross a proxy.
+ */
+const DROP_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+/** The content codings fetch() decodes before handing us the body. */
+const FETCH_DECODED_CODINGS = new Set(['gzip', 'x-gzip', 'deflate', 'br', 'zstd']);
+
+/** True when fetch() already decoded the body, so the encoding + length headers no longer apply. */
+export function bodyWasDecoded(contentEncoding: string | null): boolean {
+  if (!contentEncoding) return false;
+  return contentEncoding
+    .split(',')
+    .map((c) => c.trim().toLowerCase())
+    .some((c) => FETCH_DECODED_CODINGS.has(c));
+}
+
+/** Build the transformed response headers (frame-strip + CSP + Location + Set-Cookie + hop/encoding strip). */
 export function transformResponseHeaders(args: {
   headers: Headers;
   tool: Tool;
@@ -460,8 +490,11 @@ export function transformResponseHeaders(args: {
 }): Headers {
   const { headers, tool, upstreamOrigin } = args;
   const out = new Headers();
+  const decoded = bodyWasDecoded(headers.get('content-encoding'));
   for (const [name, value] of headers) {
     const lower = name.toLowerCase();
+    if (DROP_RESPONSE_HEADERS.has(lower)) continue;
+    if (decoded && (lower === 'content-encoding' || lower === 'content-length')) continue;
     if (lower === 'x-frame-options') continue; // never let the tool forbid framing
     if (lower === 'set-cookie') continue; // handled below via getSetCookie()
     if (lower === 'content-security-policy') {

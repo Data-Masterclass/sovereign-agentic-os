@@ -30,7 +30,7 @@ import { adminGet, readModels, type Fetched, type LiteLlmModelRow } from '@core/
 import { egressHost, isHardDeniedTarget } from '@core/infra/secrets';
 import { ADMIN_REGISTERED_ACCESS_GROUP, perTokenCost } from '@tabs/admin/lib/provider-registration';
 import {
-  PRESETS, presetById, modelString, credentialValues, validCredentialName,
+  PRESETS, presetById, providerForMode, tokenLimit, modelString, credentialValues, validCredentialName,
   type Preset, type ConnectionInput,
 } from '@tabs/admin/lib/llm-provider-presets';
 
@@ -232,8 +232,8 @@ export type StepResult<T = Record<string, unknown>> =
 const refuse = (status: number, code: string, message: string, extra: Record<string, string> = {}): StepResult<never> =>
   ({ ok: false, status, code, message, ...extra });
 
-function resolveProvider(p: Preset, provider?: string): string | null {
-  return p.litellmProvider ?? ((provider ?? '').trim() || null);
+function resolveProvider(p: Preset, provider?: string, mode?: 'chat' | 'embedding'): string | null {
+  return providerForMode(p, mode) ?? ((provider ?? '').trim() || null);
 }
 
 /** LiteLLM's own provider catalogue (id, display name, the fields it needs). */
@@ -303,7 +303,7 @@ export type TestInput = { preset: string; provider?: string; connection?: string
 export async function testProviderConnection(input: TestInput, io: GatewayIo = realIo): Promise<StepResult<{ model: string }>> {
   const p = presetById(input.preset);
   if (!p) return refuse(400, 'unknown_preset', `Unknown provider type "${input.preset}".`);
-  const provider = resolveProvider(p, input.provider);
+  const provider = resolveProvider(p, input.provider, input.mode);
   if (!provider) return refuse(400, 'no_provider', 'Pick the LiteLLM provider.');
   let model: string;
   try { model = modelString(provider, input.model); } catch (e) { return refuse(400, 'missing_field', (e as Error).message); }
@@ -317,7 +317,9 @@ export async function testProviderConnection(input: TestInput, io: GatewayIo = r
 
 export type RegisterInput = { preset: string; provider?: string; connection: string; model: string; alias: string; mode?: 'chat' | 'embedding';
   /** Token prices per 1M tokens (the price book's currency). Without them LiteLLM books an unknown model at 0. */
-  inputPerM?: number | null; outputPerM?: number | null };
+  inputPerM?: number | null; outputPerM?: number | null;
+  /** Optional context window / output ceiling → LiteLLM `model_info.max_input_tokens` / `max_output_tokens` (+ legacy `max_tokens`). */
+  maxInputTokens?: number | string | null; maxOutputTokens?: number | string | null };
 
 /**
  * Step 5: LiteLLM `POST /model/new`, by credential name, into the access group the shared agent key
@@ -326,7 +328,7 @@ export type RegisterInput = { preset: string; provider?: string; connection: str
 export async function registerProviderModel(input: RegisterInput, io: GatewayIo = realIo): Promise<StepResult<{ alias: string; model: string }>> {
   const p = presetById(input.preset);
   if (!p) return refuse(400, 'unknown_preset', `Unknown provider type "${input.preset}".`);
-  const provider = resolveProvider(p, input.provider);
+  const provider = resolveProvider(p, input.provider, input.mode);
   if (!provider) return refuse(400, 'no_provider', 'Pick the LiteLLM provider.');
   const alias = (input.alias ?? '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(alias)) return refuse(400, 'bad_alias', 'The alias is what roles and agents pick: letters, digits, dot, dash, colon.');
@@ -334,17 +336,25 @@ export async function registerProviderModel(input: RegisterInput, io: GatewayIo 
   if (!validCredentialName(input.connection ?? '')) return refuse(400, 'bad_name', 'Choose the connection this model uses.');
   let model: string;
   let costs: { input_cost_per_token?: number; output_cost_per_token?: number };
+  let limits: { max_input_tokens?: number; max_output_tokens?: number; max_tokens?: number };
   try {
     model = modelString(provider, input.model);
     const inC = perTokenCost(input.inputPerM, 'Input price');
     const outC = perTokenCost(input.outputPerM, 'Output price');
     // LiteLLM "Custom pricing": in litellm_params (1.109.1 drops them from model_info on /model/new).
     costs = { ...(inC !== undefined ? { input_cost_per_token: inC } : {}), ...(outC !== undefined ? { output_cost_per_token: outC } : {}) };
+    const maxIn = tokenLimit(input.maxInputTokens, 'Max input tokens');
+    const maxOut = tokenLimit(input.maxOutputTokens, 'Max output tokens');
+    limits = {
+      ...(maxIn !== undefined ? { max_input_tokens: maxIn } : {}),
+      // `max_tokens` is LiteLLM's legacy name for the output ceiling; both are written so either reader sees it.
+      ...(maxOut !== undefined ? { max_output_tokens: maxOut, max_tokens: maxOut } : {}),
+    };
   } catch (e) { return refuse(400, 'missing_field', (e as Error).message); }
   const r = await io.post('/model/new', {
     model_name: alias,
     litellm_params: { model, litellm_credential_name: input.connection, ...costs },
-    model_info: { mode: input.mode ?? 'chat', access_groups: [accessGroup()], os_preset: p.id },
+    model_info: { mode: input.mode ?? 'chat', access_groups: [accessGroup()], os_preset: p.id, ...limits },
   }, 8000);
   if (!r.ok) return refuse(502, 'gateway_error', `LiteLLM did not register the model: ${explainGatewayError(r.error)}`);
   return { ok: true, alias, model };

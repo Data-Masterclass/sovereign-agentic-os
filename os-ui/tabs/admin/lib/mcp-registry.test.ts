@@ -96,13 +96,19 @@ test('official section: role scoping hides tools below the caller floor', () => 
 });
 
 // --------------------------------------------------------------- stack tools --
+// A live gateway server as the stack section sees one (fixture: the chart registers none today).
+const LIVE_FIXTURE = {
+  id: 'fixture_query', name: 'Fixture', description: 'live fixture', url: 'http://fixture:8000/mcp', transport: 'http',
+  tools: [{ name: 'fixture_query', description: 'declared' }], live: true,
+};
+
 test('stack section: sources from the values.yaml mirror; live tools enrich live entry', () => {
-  const live = [{ name: 'sovereign_query', description: 'live' }, { name: 'explain_query' }];
-  const s = buildStackSection(STACK_MCP_SERVERS, live);
+  const live = [{ name: 'fixture_query', description: 'live' }, { name: 'explain_query' }];
+  const s = buildStackSection([...STACK_MCP_SERVERS, LIVE_FIXTURE], live);
   assert.equal(s.tier, 'stack');
-  const trino = s.entries.find((e) => e.id === 'stack-sovereign_query')!;
-  assert.equal(trino.importable, false, 'stack tools are gateway-fronted, not per-user importable');
-  assert.deepEqual(trino.tools.map((t) => t.name), ['sovereign_query', 'explain_query']);
+  const entry = s.entries.find((e) => e.id === 'stack-fixture_query')!;
+  assert.equal(entry.importable, false, 'stack tools are gateway-fronted, not per-user importable');
+  assert.deepEqual(entry.tools.map((t) => t.name), ['fixture_query', 'explain_query']);
   // A not-yet-live server keeps its (empty) static tools + status badge.
   const dbt = s.entries.find((e) => e.id === 'stack-dbt')!;
   assert.equal(dbt.live, false);
@@ -111,9 +117,14 @@ test('stack section: sources from the values.yaml mirror; live tools enrich live
 });
 
 test('stack section: without live tools, the live entry falls back to declared tools', () => {
-  const s = buildStackSection(STACK_MCP_SERVERS, []);
-  const trino = s.entries.find((e) => e.id === 'stack-sovereign_query')!;
-  assert.deepEqual(trino.tools.map((t) => t.name), ['sovereign_query']);
+  const s = buildStackSection([...STACK_MCP_SERVERS, LIVE_FIXTURE], []);
+  const entry = s.entries.find((e) => e.id === 'stack-fixture_query')!;
+  assert.deepEqual(entry.tools.map((t) => t.name), ['fixture_query']);
+});
+
+test('the stack mirror lists no gateway entry for query-tool (control-plane only; values.yaml registers none)', () => {
+  assert.equal(STACK_MCP_SERVERS.some((s) => s.id === 'sovereign_query' || s.url.includes('query-tool')), false);
+  assert.equal(STACK_MCP_SERVERS.some((s) => s.live), false, 'the chart registers no live bundled MCP server');
 });
 
 // ------------------------------------------------------- shared / personal --

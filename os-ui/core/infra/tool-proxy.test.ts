@@ -422,3 +422,66 @@ test('ROOT-PATH: the real litellm tool entry declares it', () => {
   const tool = resolveTool('litellm');
   assert.equal(tool?.upstreamRootPath, '/tools/litellm');
 });
+
+/* ------------------------------------- compressed upstream (ERR_CONTENT_DECODING_FAILED) */
+
+async function withUpstream(
+  body: string,
+  gzip: boolean,
+  fn: (origin: string) => Promise<void>,
+): Promise<void> {
+  const http = await import('node:http');
+  const zlib = await import('node:zlib');
+  const payload = gzip ? zlib.gzipSync(body) : Buffer.from(body);
+  const server = http.createServer((_req, res) => {
+    const h: Record<string, string | number> = { 'content-type': 'text/html', 'content-length': payload.length };
+    if (gzip) h['content-encoding'] = 'gzip';
+    res.writeHead(200, h);
+    res.end(payload);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const { port } = server.address() as { port: number };
+  try {
+    await fn(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+}
+
+test('proxy() with a gzip upstream: fetch decodes the body, so Content-Encoding + Content-Length are dropped', async () => {
+  const html = '<html>' + 'langfuse '.repeat(500) + '</html>';
+  await withUpstream(html, true, async (origin) => {
+    const tool = fakeTool({ key: 'langfuse', basePath: '/tools/langfuse', upstream: origin });
+    const req = new Request('https://os.example.com/tools/langfuse/', { headers: { host: 'os.example.com' } });
+    // Real global fetch (undici), exactly what the route uses in production.
+    const res = await proxy(req, tool, [], USER);
+    assert.equal(res.headers.get('content-encoding'), null, 'a decoded body must not claim gzip');
+    assert.equal(res.headers.get('content-length'), null, 'the compressed length no longer matches');
+    assert.equal(await res.text(), html, 'the browser gets the plain, complete body');
+  });
+});
+
+test('proxy() with an uncompressed upstream keeps Content-Length (negative twin)', async () => {
+  const html = '<html>plain</html>';
+  await withUpstream(html, false, async (origin) => {
+    const tool = fakeTool({ key: 'langfuse', basePath: '/tools/langfuse', upstream: origin });
+    const req = new Request('https://os.example.com/tools/langfuse/', { headers: { host: 'os.example.com' } });
+    const res = await proxy(req, tool, [], USER);
+    assert.equal(res.headers.get('content-length'), String(Buffer.byteLength(html)));
+    assert.equal(await res.text(), html);
+  });
+});
+
+test('transformResponseHeaders drops hop-by-hop headers and keeps an encoding fetch does not decode', () => {
+  const out = transformResponseHeaders({
+    headers: new Headers({ connection: 'keep-alive', 'keep-alive': 'timeout=5', 'content-encoding': 'compress', 'content-length': '10' }),
+    tool: fakeTool({}),
+    upstreamOrigin: 'http://x:9000',
+    proto: 'https',
+    host: 'os.example.com',
+  });
+  assert.equal(out.get('connection'), null);
+  assert.equal(out.get('keep-alive'), null);
+  assert.equal(out.get('content-encoding'), 'compress', 'fetch passes unknown codings through raw');
+  assert.equal(out.get('content-length'), '10');
+});

@@ -52,6 +52,8 @@ export default function ProviderWizard({ onRegistered }: { onRegistered: (msg: s
   const [model, setModel] = useState('');
   const [alias, setAlias] = useState('');
   const [prices, setPrices] = useState({ inputPerM: '', outputPerM: '' });
+  // Optional model limits → LiteLLM model_info.max_input_tokens / max_output_tokens (an Ollama tag has none in LiteLLM's catalogue).
+  const [limits, setLimits] = useState({ maxInputTokens: '', maxOutputTokens: '' });
   const [task, setTask] = useState<'chat' | 'reasoning' | 'embedding'>('chat');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [tested, setTested] = useState<'' | 'ok' | 'failed'>('');
@@ -76,8 +78,8 @@ export default function ProviderWizard({ onRegistered }: { onRegistered: (msg: s
       .catch(() => setSuggestions([]));
   }, [preset, form.provider]);
 
-  const pick = (p: Preset) => { setPreset(p); setForm({ ...EMPTY, apiBase: p.defaultApiBase ?? '' }); setConnection(''); setModel(''); setAlias(''); setTested(''); setNote(null); };
-  const reset = () => { setPreset(null); setForm(EMPTY); setConnection(''); setModel(''); setAlias(''); setTested(''); setNote(null); };
+  const pick = (p: Preset) => { setPreset(p); setForm({ ...EMPTY, apiBase: p.defaultApiBase ?? '' }); setConnection(''); setModel(''); setAlias(''); setLimits({ maxInputTokens: '', maxOutputTokens: '' }); setTested(''); setNote(null); };
+  const reset = () => { setPreset(null); setForm(EMPTY); setConnection(''); setModel(''); setAlias(''); setLimits({ maxInputTokens: '', maxOutputTokens: '' }); setTested(''); setNote(null); };
 
   const post = async (path: string, body: unknown) => {
     const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -107,7 +109,7 @@ export default function ProviderWizard({ onRegistered }: { onRegistered: (msg: s
     if (!preset) return;
     setBusy('reg'); setNote(null);
     try {
-      const { res, body } = await post('/api/platform-admin/providers/models', { preset: preset.id, provider: form.provider, connection, model, alias, task, ...prices });
+      const { res, body } = await post('/api/platform-admin/providers/models', { preset: preset.id, provider: form.provider, connection, model, alias, task, ...prices, ...limits });
       if (!res.ok) { setNote(body as Refusal); return; }
       onRegistered(t('providerWizard.registered', { alias, model: String(body.litellmModel) }));
       reset();
@@ -193,6 +195,8 @@ export default function ProviderWizard({ onRegistered }: { onRegistered: (msg: s
                 <input style={{ flex: '1 1 200px' }} value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={t('providerWizard.aliasPlaceholder')} autoComplete="off" />
                 <input style={{ flex: '0 1 130px' }} type="number" min={0} step="any" value={prices.inputPerM} onChange={(e) => setPrices({ ...prices, inputPerM: e.target.value })} placeholder={t('providerWizard.inPlaceholder')} title={t('providerWizard.inTitle')} />
                 <input style={{ flex: '0 1 130px' }} type="number" min={0} step="any" value={prices.outputPerM} onChange={(e) => setPrices({ ...prices, outputPerM: e.target.value })} placeholder={t('providerWizard.outPlaceholder')} title={t('providerWizard.outTitle')} />
+                <input style={{ flex: '0 1 150px' }} type="number" min={1} step={1} value={limits.maxInputTokens} onChange={(e) => setLimits({ ...limits, maxInputTokens: e.target.value })} placeholder={t('providerWizard.maxInputPlaceholder')} title={t('providerWizard.maxInputTitle')} />
+                <input style={{ flex: '0 1 150px' }} type="number" min={1} step={1} value={limits.maxOutputTokens} onChange={(e) => setLimits({ ...limits, maxOutputTokens: e.target.value })} placeholder={t('providerWizard.maxOutputPlaceholder')} title={t('providerWizard.maxOutputTitle')} />
                 <button className="btn" onClick={register} disabled={busy === 'reg' || tested !== 'ok' || !alias.trim()} title={tested !== 'ok' ? t('providerWizard.testFirst') : ''}>
                   {busy === 'reg' ? <span className="spin" /> : t('providerWizard.register')}
                 </button>

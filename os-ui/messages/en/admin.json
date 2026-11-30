@@ -404,6 +404,10 @@
     "inTitle": "Input price per 1M tokens. Without prices the gateway books an unknown model at 0 and no key budget triggers (LiteLLM-known models such as Mistral are priced already).",
     "outPlaceholder": "out / 1M tok",
     "outTitle": "Output price per 1M tokens.",
+    "maxInputPlaceholder": "Max input tokens (optional)",
+    "maxInputTitle": "The model's context window in tokens. Leave blank when LiteLLM already knows the model; set it for a local model (Ollama, vLLM) so the OS knows when to compact.",
+    "maxOutputPlaceholder": "Max output tokens (optional)",
+    "maxOutputTitle": "The most tokens the model may produce in one answer.",
     "register": "5 · Register model",
     "testFirst": "Test the connection first"
   },

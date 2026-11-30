@@ -5,7 +5,6 @@
     "$approvedRaise": "WP-01 (PR #154): the initial glue baseline. Every fingerprint is a finding check-glue.mjs reports on the PR base (origin/main 5ae61457 at the last rebase), recorded with --baseline, never by hand. Merging this PR accepts this backlog; later PRs may only remove entries.",
     "GLUE-1-ADAPTER-DOOR": [
       "app/(entry)/tools/[tool]/[[...path]]/route.ts :: fetch: proxy(req, tool, path ?? [], user, fetch, sessionSso)",
-      "app/api/agents/route.ts :: config.sampleAgentUrl",
       "app/api/agents/route.ts :: config.hermesGatewayUrl",
       "app/api/agents/route.ts :: fetch: fetch(a.url, { cache: 'no-store', signal: ctrl.signal })",
       "app/api/apps/[id]/import-design/route.ts :: fetch: fetch(parsed.toString(), { signal: ctrl.signal, cache: 'no-store' })",
@@ -79,7 +78,6 @@
       "core/ui/lifecycle/go-live-client.ts :: fetch: fetch('/api/lifecycle', { method: 'POST', headers: { 'content-type': 'application/json' },",
       "core/ui/lifecycle/go-live-client.ts :: fetch: fetch('/api/lifecycle', { method: 'POST', headers: { 'content-type': 'application/json' }, #2",
       "core/ui/lifecycle/lifecycle-cache.ts :: fetch: fetch('/api/lifecycle/index', { method: 'POST', headers: { 'content-type': 'application/js",
-      "tabs/admin/lib/services.ts :: config.sampleAgentUrl",
       "tabs/admin/lib/services.ts :: config.queryToolUrl",
       "tabs/admin/lib/services.ts :: config.litellmUrl",
       "tabs/admin/lib/services.ts :: config.opaUrl",

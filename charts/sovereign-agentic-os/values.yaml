@@ -1107,12 +1107,16 @@ litellm:
       # completion. This is LiteLLM's default; it is pinned here so the admin console cannot
       # switch it on by accident (from LiteLLM 1.103 a value in this file wins over the database).
       store_prompts_in_spend_logs: false
-    # MCP gateway — register tool servers; agents call them via LiteLLM
-    mcp_servers:
-      sovereign_query:
-        url: "http://query-tool:8000/mcp"
-        transport: "http"
-        description: "Governed SQL over the lakehouse marts via central Trino (row/column governed)"
+    # MCP gateway: NO bundled MCP server is registered here (removed 2026-11-30, pilot feedback).
+    # It used to list `sovereign_query` (http://query-tool:8000/mcp), but query-tool is
+    # control-plane only by design: its NetworkPolicies (query-tool-allow-callers,
+    # query-tool-allow-os-ui-only) admit os-ui and os-ui-worker and nothing else, because its MCP
+    # tools run as the shared `query-agent` Trino user, not the signed-in caller. Agents and the
+    # assistant reach governed SQL through os-ui's own data tools (identity-forwarding POST /query).
+    # Registering it here only produced "Timeout while listing tools from sovereign_query" in the
+    # gateway log. Users' own MCP connections are added at runtime (Connections → LiteLLM MCP).
+    # scripts/tests/llm-providers-chart.test.sh fails if an entry here points at a Service whose
+    # ingress policy does not admit the gateway.
 
 # OpenSearch — retrieval backbone (vector + lexical). Single node for local.
 opensearch:
@@ -2658,6 +2662,21 @@ osUI:
   # (20 000 characters, 60 000 ms). Run-path: the os-ui-worker pod gets them as well.
   agentToolResultMaxChars: ""
   agentToolCallTimeoutMs: ""
+  # How long os-ui waits for ONE model call (the assistant, agent runs, Build stages) before it
+  # aborts it: env LLM_CHAT_TIMEOUT_MS in os-ui AND os-ui-worker. Empty ⇒ the code defaults
+  # (240 000 ms for agent/assistant model calls, 90 000 ms for the legacy Ask routes). A whole
+  # number of milliseconds above 0, or the render fails. Raise it for SLOW models (a CPU-only
+  # Ollama can take minutes for a first token). Two other timers sit in the same path and cut
+  # first if they are lower, so raise them together (docs/components/litellm.md, "Timeouts"):
+  #   - LiteLLM's router timeout, litellm.proxy_config.router_settings.timeout (seconds, 120 by
+  #     default), per call to a model — the render FAILS when this value exceeds it;
+  #   - with an Ingress, nginx's proxy-read-timeout (ingress.annotations, 3600 s by default).
+  llmChatTimeoutMs: ""
+  # Deployment identity shown on Settings (read-only; nothing keys on it). Empty ⇒ the code
+  # default. OS_PROFILE is rendered from global.profile (the profile this chart really runs), not
+  # set freely; OS_TENANT is NOT a value: it is the key of the tenant record (budget, plan) and of
+  # every audit row, so changing it on a running install would orphan both.
+  deploymentDomain: ""
   # RETENTION for the `agent_runs` database (A13 follow-up). A LangGraph checkpoint holds the
   # run's RAW tool results and `run_events` holds the same payloads as a stream, so without a
   # bound the database grows forever — and it is the one store the Langfuse redaction setting
