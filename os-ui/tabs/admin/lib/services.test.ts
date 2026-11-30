@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
  *
- * The Settings / Home stack status probes only services that exist. Pilot feedback (Nov 2026):
+ * AREA:       admin / tests
+ * FEATURE:    The stack status probes only services that exist.
+ * USER STORY: As an admin I never see a component reported as timing out that is not part of the stack.
+ * ARCHITECTURE:
+ *   The Settings / Home stack status probes only services that exist. Pilot feedback (Nov 2026):
  * "Agent core (Timeout)" — the probe still hit `sample-agent:8000`, a Service the engine rebuild
  * removed (agents run inside os-ui). Negative twin: the real platform services are still probed.
  */
