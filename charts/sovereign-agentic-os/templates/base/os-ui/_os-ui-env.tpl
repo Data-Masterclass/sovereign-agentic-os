@@ -113,6 +113,25 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* The assistant's tool-size policy for slow local models (ASSISTANT_TOOLS_MODE / _ALLOW / _DENY,
+     os-ui/core/runtime/chat-tools.ts). Rendered only when set; the mode is validated here. Allow/deny
+     only ever REMOVE tools (applied after the role filter); enable_tools is never removed. */}}
+{{- $at := (($u.assistant | default dict).tools | default dict) }}
+{{- with $at.mode }}
+{{- if not (has . (list "full" "compact" "minimal")) }}
+{{- fail (printf "osUI.assistant.tools.mode must be full, compact or minimal (got %q)" (toString .)) }}
+{{- end }}
+- name: ASSISTANT_TOOLS_MODE
+  value: {{ . | quote }}
+{{- end }}
+{{- with $at.allow }}
+- name: ASSISTANT_TOOLS_ALLOW
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with $at.deny }}
+- name: ASSISTANT_TOOLS_DENY
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- /* Tab gating. Empty = base-tier default. */}}
 {{- if .Values.osUI.enabledTabs }}
 - name: OS_ENABLED_TABS

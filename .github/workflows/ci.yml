@@ -193,6 +193,10 @@ jobs:
         run: |
           bash scripts/tests/mcp-token-secret-chart.test.sh
           bash scripts/tests/same-origin-chart.test.sh
+      # osUI.assistant.tools (the assistant's tool-size policy for slow local models) reaches os-ui and the worker;
+      # an unknown mode fails the render.
+      - name: Assistant tool-size policy chart test
+        run: bash scripts/tests/assistant-tools-chart.test.sh
 
       # The chart refuses published default secrets on a non-laptop install (Ingress on, or another
       # profile): defaults fail naming each key, an install's own values and the laptop render pass.

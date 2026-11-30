@@ -45,6 +45,13 @@ export type ModelSampling = {
 /** Today's value for every call, kept for a model whose vendor publishes no recommendation. */
 export const DEFAULT_TEMPERATURE = 0.2;
 
+/**
+ * Ollama models whose `think` takes LEVELS rather than on/off: LiteLLM 1.109.1 `ollama_think` passes `reasoning_effort`
+ * through unchanged only for model names starting with these (litellm/llms/ollama/common_utils.py); every other
+ * Ollama model gets `think: true` for low/medium/high and `think: false` for `none`. Read by `model-limits.ts`.
+ */
+export const OLLAMA_THINK_LEVEL_PREFIXES: readonly string[] = ['gpt-oss'];
+
 const RECOMMENDED: Readonly<Record<string, ModelSampling>> = {
   // OpenAI gpt-oss-20b — "We recommend sampling with temperature=1.0 and top_p=1.0."
   // https://github.com/openai/gpt-oss (README, "Recommended Sampling Parameters")

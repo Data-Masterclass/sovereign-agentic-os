@@ -152,7 +152,8 @@ const OS_RULES = [
  * id when it truly has none). Context only ENRICHES.
  */
 export function osAssistantSystem(tab: McpTab | null, page?: PageContext | null, locale?: string | null): string {
-  const parts = [OS_RULES, '', toolsetBlock(), '', '--- OS ORIENTATION ---', buildInstructions()];
+  const tools = toolsetBlock();
+  const parts = [OS_RULES, '', ...(tools ? [tools, ''] : []), '--- OS ORIENTATION ---', buildInstructions()];
   if (tab) {
     parts.push(
       '',

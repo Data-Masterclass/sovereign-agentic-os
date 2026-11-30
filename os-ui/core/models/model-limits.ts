@@ -15,6 +15,7 @@
  *   - Several deployments behind one name: the SMALLER limit wins (the safe one).
  *   - Pure: no IO, no `server-only`.
  */
+import { OLLAMA_THINK_LEVEL_PREFIXES } from '@core/models/model-sampling';
 
 export type CatalogLimit = {
   /** `max_input_tokens`: the window the OS budgets input against. Absent = the catalog has no value. */
@@ -23,9 +24,29 @@ export type CatalogLimit = {
   maxOutput?: number;
   /** The catalog model this name resolves to (the real model behind a role). */
   target?: string;
+  /**
+   * How the model's thinking can be steered. `toggle` = thinking is only ON or OFF, `reasoning_effort` levels
+   * are not honoured (Ollama: LiteLLM 1.109.1 maps `low`/`medium`/`high` to `think: true` and `none` to
+   * `think: false`, `litellm/llms/ollama/common_utils.py` `ollama_think`). Absent = levels are honoured.
+   */
+  reasoningControl?: 'toggle';
 };
 
-type Row = { model_name?: unknown; model_info?: Record<string, unknown> | null };
+type Row = { model_name?: unknown; litellm_params?: Record<string, unknown> | null; model_info?: Record<string, unknown> | null };
+
+/**
+ * `toggle` when thinking can only be switched on/off: an explicit `model_info.supports_reasoning_effort: false`
+ * (an OS-read key an admin may set on any model), or a LiteLLM `ollama/` / `ollama_chat/` model (except the
+ * families LiteLLM passes levels through for, `OLLAMA_THINK_LEVEL_PREFIXES`). An explicit `supports_reasoning_effort: true` wins over the prefix.
+ */
+export function reasoningControlOf(params: Record<string, unknown> | null | undefined, info: Record<string, unknown> | null | undefined): 'toggle' | undefined {
+  const flag = info?.supports_reasoning_effort;
+  if (flag === false) return 'toggle';
+  if (flag === true) return undefined;
+  const model = typeof params?.model === 'string' ? params.model : '';
+  const m = /^(ollama|ollama_chat)\/(.+)$/.exec(model);
+  return m && !OLLAMA_THINK_LEVEL_PREFIXES.some((p) => m[2].startsWith(p)) ? 'toggle' : undefined;
+}
 
 const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
 
@@ -45,10 +66,12 @@ export function buildCatalogLimits(rows: Row[], aliases: Record<string, string> 
   for (const r of rows) {
     const name = typeof r.model_name === 'string' ? r.model_name : '';
     if (!name || Object.prototype.hasOwnProperty.call(aliases, name)) continue; // an alias row is not a model
-    const l = limitsFromModelInfo(r.model_info);
+    const control = reasoningControlOf(r.litellm_params, r.model_info);
+    const l: CatalogLimit = { ...limitsFromModelInfo(r.model_info), ...(control ? { reasoningControl: control } : {}) };
     const cur = real[name];
+    // Several deployments: `toggle` only when EVERY one is toggle-only (a level is never sent as `none` to a model that honours levels).
     real[name] = cur
-      ? { ...(smaller(cur.contextWindow, l.contextWindow) ? { contextWindow: smaller(cur.contextWindow, l.contextWindow) } : {}), ...(smaller(cur.maxOutput, l.maxOutput) ? { maxOutput: smaller(cur.maxOutput, l.maxOutput) } : {}) }
+      ? { ...(smaller(cur.contextWindow, l.contextWindow) ? { contextWindow: smaller(cur.contextWindow, l.contextWindow) } : {}), ...(smaller(cur.maxOutput, l.maxOutput) ? { maxOutput: smaller(cur.maxOutput, l.maxOutput) } : {}), ...(cur.reasoningControl && l.reasoningControl ? { reasoningControl: 'toggle' as const } : {}) }
       : l;
   }
   const out: Record<string, CatalogLimit> = {};

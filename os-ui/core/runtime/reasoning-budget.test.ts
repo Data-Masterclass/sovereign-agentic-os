@@ -14,7 +14,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLlmMessage, parseLlmUsage, liteLlmCaller } from '@core/runtime/runtime';
 import { isReasoningExhausted, ReasoningBudgetExhaustedError } from '@core/runtime/reasoning-budget';
-import { setCatalogLimits, resetCatalogLimits } from '@core/models/model-limits';
+import { setCatalogLimits, resetCatalogLimits, buildCatalogLimits } from '@core/models/model-limits';
 
 const reasoningOnly = (tokens = 300) => ({ choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '', reasoning_content: 'let me think about the report '.repeat(20) } }], usage: { prompt_tokens: 50, completion_tokens: tokens, total_tokens: 50 + tokens, completion_tokens_details: { reasoning_tokens: tokens } } });
 const answer = (content = 'the report') => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content, reasoning_content: 'thought' } }], usage: { prompt_tokens: 50, completion_tokens: 900, total_tokens: 950, completion_tokens_details: { reasoning_tokens: 400 } } });
@@ -208,4 +208,72 @@ test('configuredReasoningEfforts: per step kind, low/medium/high only; anything 
     assert.deepEqual(configuredReasoningEfforts({ MODEL_REASONING_EFFORT_ACT: 'maximum' }), {});
     assert.ok(warns.some((x) => /MODEL_REASONING_EFFORT_ACT/.test(x)));
   } finally { console.warn = w; }
+});
+
+// ------------------------------------------------------------------ models whose thinking is only ON/OFF (Ollama)
+// LiteLLM 1.109.1 maps reasoning_effort for ollama/ollama_chat: low/medium/high → `think: true`, `none` → `think: false`
+// (litellm/llms/ollama/common_utils.py `ollama_think`). So `low` changes nothing for Gemma on Ollama; `none` turns thinking off.
+const gemma = (maxOutput?: number) => setCatalogLimits(buildCatalogLimits(
+  [{ model_name: 'gemma4-12b', litellm_params: { model: 'ollama_chat/gemma4:12b' }, model_info: { max_input_tokens: 32768, ...(maxOutput ? { max_output_tokens: maxOutput } : {}) } }],
+  { 'sovereign-strong': 'gemma4-12b' },
+));
+
+test('catalog: ollama/ollama_chat models are toggle-only (gpt-oss excepted); model_info.supports_reasoning_effort overrides', () => {
+  const t = buildCatalogLimits([
+    { model_name: 'a', litellm_params: { model: 'ollama_chat/gemma4:12b' } },
+    { model_name: 'b', litellm_params: { model: 'ollama/qwen3:8b' } },
+    { model_name: 'c', litellm_params: { model: 'ollama_chat/gpt-oss:20b' } },
+    { model_name: 'd', litellm_params: { model: 'openai/kimi' } },
+    { model_name: 'e', litellm_params: { model: 'openai/gemma' }, model_info: { supports_reasoning_effort: false } },
+    { model_name: 'f', litellm_params: { model: 'ollama_chat/x' }, model_info: { supports_reasoning_effort: true } },
+  ]);
+  assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => t[n].reasoningControl), ['toggle', 'toggle', undefined, undefined, 'toggle', undefined]);
+});
+
+test('a toggle-only model (Gemma on Ollama) is retried with thinking OFF (reasoning_effort none) and the cap raised to its max_output_tokens', async () => {
+  gemma(8192); // window 32768 → normal reserve 4096; the call used exactly it (a runaway)
+  gateway([reasoningOnly(4096), answer('OK')]);
+  const out = await ask(4096, 'sovereign-strong', 'low');
+  assert.equal(out.content, 'OK');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].reasoning_effort, 'none', '`low` is think:true on Ollama; only `none` turns thinking off');
+  assert.equal(sent[1].max_tokens, 8192, 'raised to the catalog max_output_tokens');
+  assert.equal(out.retry?.reasoningEffort, 'none');
+});
+
+test('a toggle-only model WITHOUT a catalog max output still gets the retry with thinking off', async () => {
+  gemma(undefined);
+  gateway([reasoningOnly(4096), answer('OK')]);
+  const out = await ask(4096, 'sovereign-strong', 'low');
+  assert.equal(out.content, 'OK');
+  assert.equal(sent[1].reasoning_effort, 'none');
+});
+
+test('a toggle-only model still exhausted with thinking off: the error names the settings to change', async () => {
+  gemma(8192);
+  gateway([reasoningOnly(4096), reasoningOnly(8192)]);
+  await assert.rejects(ask(4096, 'sovereign-strong', 'low'), (e: unknown) => {
+    assert.ok(e instanceof ReasoningBudgetExhaustedError);
+    assert.match((e as Error).message, /retried with thinking off, reasoning_effort=none\): set max_output_tokens in the model_info of gemma4-12b .*osUI\.modelContextWindows\.sovereign-strong\.maxOutput/);
+    return true;
+  });
+  assert.equal(sent.length, 2, 'exactly one retry');
+});
+
+test('NEGATIVE TWIN: a model that honours levels keeps the old retry (low effort, same cap on a runaway) and never gets `none`', async () => {
+  setCatalogLimits(buildCatalogLimits([{ model_name: 'kimi-k3.1-pro', litellm_params: { model: 'openai/kimi-k3.1-pro' }, model_info: { max_input_tokens: 128000, max_output_tokens: 32768 } }], { 'sovereign-strong': 'kimi-k3.1-pro' }));
+  gateway([reasoningOnly(16000), answer('the report')]);
+  await ask(16000, 'sovereign-strong', 'medium');
+  assert.deepEqual([sent[1].max_tokens, sent[1].reasoning_effort], [16000, 'low']);
+  gateway([reasoningOnly(16000), answer()]);
+  await assert.rejects(ask(16000, 'sovereign-strong', 'low'), /if the model ignores reasoning_effort levels, set model_info\.supports_reasoning_effort: false/);
+  assert.equal(sent.length, 1);
+});
+
+test('the assistant caller turns thinking OFF on a toggle-only model\'s retry', async () => {
+  const { liteLlmAssistantCaller } = await import('@core/runtime/complete');
+  gemma(8192);
+  gateway([reasoningOnly(300), answer('assistant answer')]);
+  assert.equal(await liteLlmAssistantCaller()({ model: 'sovereign-strong', messages: [{ role: 'user', content: 'x' }] }), 'assistant answer');
+  assert.deepEqual([sent[1].max_tokens, sent[1].reasoning_effort], [8192, 'none']);
 });

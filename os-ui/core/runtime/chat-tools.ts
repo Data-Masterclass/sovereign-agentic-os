@@ -15,6 +15,13 @@
  *     `tool_not_loaded` BEFORE the confirm gate and the governed door (`closed` in the turn's gate), so nothing is
  *     parked, nothing is dispatched. A loaded tool still goes through the confirm gate, the role floor and OPA.
  *   - A toolset is a tab of the registry (`data`, `knowledge`, ...); a tool added tomorrow lands in its tab's toolset.
+ *   - OPERATOR SIZE POLICY (`assistantToolsPolicy`, chart `osUI.assistant.tools` → ASSISTANT_TOOLS_MODE / _ALLOW / _DENY),
+ *     for slow local models where every definition costs prompt time: `compact` (default, the set above), `minimal`
+ *     (a handful of find/read tools, no tab tools up front, first-sentence descriptions; the rest still one
+ *     `enable_tools` away) or `full` (every role tool up front). `allow` / `deny` are name lists applied AFTER the role
+ *     filter, to what is offered AND to what may be loaded: they only ever REMOVE tools. `enable_tools` is mandatory
+ *     (it is read-only and the only way to reach a toolset; without it a small set is a dead end), so `deny` and
+ *     `allow` never remove it.
  */
 import type { ToolSpec } from '@core/runtime/agentic';
 
@@ -30,6 +37,45 @@ export const CHAT_CORE_TOOLS: readonly string[] = [
   'list_dashboards', 'list_agent_systems', 'get_agent_system',
   'list_software', 'list_connections', 'list_approvals',
 ];
+
+/** The `minimal` mode's up-front set: identity, finding things, and the governed read of data and knowledge. */
+export const CHAT_MINIMAL_TOOLS: readonly string[] = ['whoami', 'find', 'get_guide', 'query_data', 'search_knowledge', 'search_files'];
+
+/** Tools no operator policy removes (see the header). */
+export const MANDATORY_CHAT_TOOLS: readonly string[] = [ENABLE_TOOLS];
+
+export type AssistantToolsMode = 'full' | 'compact' | 'minimal';
+export type AssistantToolsPolicy = { mode: AssistantToolsMode; allow: ReadonlySet<string> | null; deny: ReadonlySet<string> };
+export const DEFAULT_TOOLS_POLICY: AssistantToolsPolicy = { mode: 'compact', allow: null, deny: new Set() };
+
+const warnedPolicy = new Set<string>();
+const warnPolicyOnce = (text: string) => { if (!warnedPolicy.has(text)) { warnedPolicy.add(text); console.warn(`[assistant] ${text}`); } };
+const nameList = (raw: string | undefined): string[] => (raw ?? '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+
+/**
+ * The operator's tool-size policy from the env (chart `osUI.assistant.tools`): ASSISTANT_TOOLS_MODE (full | compact |
+ * minimal; anything else = compact, with a warning), ASSISTANT_TOOLS_ALLOW and ASSISTANT_TOOLS_DENY (comma- or
+ * space-separated tool names). A mandatory tool in DENY is ignored, with a warning.
+ */
+export function assistantToolsPolicy(env: Record<string, string | undefined> = process.env): AssistantToolsPolicy {
+  const raw = (env.ASSISTANT_TOOLS_MODE ?? '').trim().toLowerCase();
+  let mode: AssistantToolsMode = 'compact';
+  if (raw === 'full' || raw === 'compact' || raw === 'minimal') mode = raw;
+  else if (raw) warnPolicyOnce(`ASSISTANT_TOOLS_MODE=${JSON.stringify(env.ASSISTANT_TOOLS_MODE)} is not full, compact or minimal; using compact.`);
+  const allowList = nameList(env.ASSISTANT_TOOLS_ALLOW);
+  const denyList = nameList(env.ASSISTANT_TOOLS_DENY);
+  const kept = denyList.filter((n) => MANDATORY_CHAT_TOOLS.includes(n));
+  if (kept.length) warnPolicyOnce(`ASSISTANT_TOOLS_DENY names ${kept.join(', ')}, which is mandatory (the only way to load a toolset); it stays offered.`);
+  return { mode, allow: allowList.length ? new Set(allowList) : null, deny: new Set(denyList.filter((n) => !MANDATORY_CHAT_TOOLS.includes(n))) };
+}
+
+/** A description cut to its first sentence (max 160 chars): the cheap shortening the `minimal` mode applies. */
+export function firstSentence(text: string, max = 160): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const m = /^(.+?[.!?])(\s|$)/.exec(t);
+  const s = m ? m[1] : t;
+  return s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`;
+}
 
 /** What each toolset (a registry tab) is for: shown to strong in the prompt and in refusals. */
 export const TOOLSET_INFO: Record<string, string> = {
@@ -47,8 +93,16 @@ export const TOOLSET_INFO: Record<string, string> = {
   meta: 'conversations and platform helpers',
 };
 
-/** The prompt block that tells strong the set is compact and how to load more. */
-export function toolsetBlock(): string {
+/** The prompt block that tells strong the set is compact and how to load more. `minimal` lists the toolset names only. */
+export function toolsetBlock(mode: AssistantToolsMode = assistantToolsPolicy().mode): string {
+  if (mode === 'full') return '';
+  if (mode === 'minimal') {
+    return [
+      '--- TOOLS ---',
+      'You start with a few read and find tools. Load more with `enable_tools({"toolsets":[...]})`; a tool not loaded is refused.',
+      `Toolsets: ${Object.keys(TOOLSET_INFO).join(', ')}.`,
+    ].join('\n');
+  }
   return [
     '--- TOOLS ---',
     'You start with a compact core set of read and find tools (plus the current tab\'s). To use any other tool, load its toolset',
@@ -87,20 +141,27 @@ export function createToolLoader(input: {
    * and OPA, so offering them up front widens nothing.
    */
   alwaysOffered?: ReadonlySet<string>;
+  /** The operator's size policy; defaults to the env (`assistantToolsPolicy`). */
+  policy?: AssistantToolsPolicy;
 }): ToolLoader {
+  const policy = input.policy ?? assistantToolsPolicy();
   const loaded = new Set<string>();
-  const core = new Set(CHAT_CORE_TOOLS);
+  const core = new Set(policy.mode === 'minimal' ? CHAT_MINIMAL_TOOLS : CHAT_CORE_TOOLS);
   const inRole = new Set(input.roleTools.map((t) => t.name));
+  // The operator's allow/deny, applied AFTER the role: it can only remove.
+  const permitted = (name: string): boolean => !policy.deny.has(name) && (policy.allow === null || policy.allow.has(name));
   const isLoaded = (name: string): boolean => {
     if (name === ENABLE_TOOLS) return true;
-    if (!inRole.has(name)) return false;
-    if (core.has(name) || input.alwaysOffered?.has(name)) return true;
+    if (!inRole.has(name) || !permitted(name)) return false;
+    if (policy.mode === 'full' || core.has(name) || input.alwaysOffered?.has(name)) return true;
     const tab = input.tabOf(name);
-    return tab !== undefined && (tab === input.tab || loaded.has(tab));
+    // `minimal` offers no tab tools up front: the current tab is one `enable_tools` away like any other.
+    return tab !== undefined && ((policy.mode !== 'minimal' && tab === input.tab) || loaded.has(tab));
   };
+  const shorten = (t: ToolSpec): ToolSpec => (policy.mode === 'minimal' ? { ...t, description: firstSentence(t.description) } : t);
   return {
     isLoaded,
-    offered: () => [...input.roleTools.filter((t) => isLoaded(t.name)), ENABLE_TOOLS_SPEC],
+    offered: () => [...input.roleTools.filter((t) => isLoaded(t.name)).map(shorten), ENABLE_TOOLS_SPEC],
     enable: (args) => {
       const asked = Array.isArray(args.toolsets) ? args.toolsets.filter((x): x is string => typeof x === 'string') : [];
       const unknown = asked.filter((t) => !(t in TOOLSET_INFO));

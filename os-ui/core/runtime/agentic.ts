@@ -64,7 +64,8 @@ export type ToolCall = {
 };
 
 /** `reasoning_effort` values the OS sends (LiteLLM forwards the parameter unchanged to an OpenAI-compatible provider). */
-export type ReasoningEffort = 'low' | 'medium' | 'high';
+/** `none` is sent only by the reasoning-budget retry, to a model whose thinking is a toggle (Ollama: `think: false`). */
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
 
 /** Token usage ONE model call reported (chat-completions `usage`, harness shape). */
 export type LlmUsage = { input: number; output: number; total: number; /** Of `output`, the tokens spent on reasoning, when the backend reports them (`completion_tokens_details.reasoning_tokens`). */ reasoning?: number };
