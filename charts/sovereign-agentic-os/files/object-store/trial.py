@@ -236,6 +236,11 @@ def setup():
     ident = f"{NAMESPACE}.sts_probe"
     # Polaris writes this table's metadata.json with its OWN FileIO: on a catalog without static keys that write is
     # only possible with credentials from STS AssumeRole against SeaweedFS.
+    # A catalog kept from an earlier run may still hold the probe (that run stopped before cleanup): purge it first so
+    # the create below proves the STS write again instead of failing with TableAlreadyExists.
+    if cat.table_exists(ident):
+        cat.purge_table(ident)
+        evidence("polaris_probe_reset", f"{ident} left by an earlier run was purged")
     tbl = cat.create_table(ident, schema=schema)
     evidence("polaris_create_table", f"{ident} at {tbl.location()} (metadata written by Polaris via STS)")
 
