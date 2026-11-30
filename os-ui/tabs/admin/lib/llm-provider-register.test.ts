@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright 2026 Borek Data Ventures UG (haftungsbeschränkt)
  *
- * The exact `/model/new` and `/health/test_connection` payloads the Add-a-provider flow sends to
+ * AREA:       admin / tests
+ * FEATURE:    Add a provider sends LiteLLM the right provider and model limits.
+ * USER STORY: As an admin adding an Ollama embedding model or a model LiteLLM does not know, I get a
+ *             registration that works and carries the context window I typed.
+ * ARCHITECTURE:
+ *   The exact `/model/new` and `/health/test_connection` payloads the Add-a-provider flow sends to
  * LiteLLM (pilot feedback, Nov 2026, kind + Ollama on CPU):
  *   - an Ollama EMBEDDING model is registered and tested under LiteLLM's `ollama` provider, because
  *     `ollama_chat` has no embedding route ("Unmapped LLM provider … ollama_chat"); a chat model
