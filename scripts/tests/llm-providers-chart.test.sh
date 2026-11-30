@@ -35,6 +35,7 @@ skip() {
 command -v helm >/dev/null 2>&1 || skip "helm not on PATH"
 ls "$CHART"/charts/*.tgz >/dev/null 2>&1 || skip "chart dependencies not built"
 
+TMPV=$(mktemp); trap 'rm -f "$TMPV"' EXIT
 render() {
   local e; e=$(mktemp)
   out=$(helm template t "$CHART" -n agentic-os --skip-schema-validation "$@" 2>"$e"); rc=$?
@@ -243,6 +244,22 @@ done
 echo "NEGATIVE TWIN — a NUMERIC 0 (not just the string) fails too, never silently ignored"
 render --set osUI.llmChatTimeoutMs=0
 rc_is "fails" 1
+echo "a YAML number of a million or more renders as digits, not 1e+06"
+printf 'osUI:\n  llmChatTimeoutMs: 1000000\nlitellm:\n  proxy_config:\n    router_settings:\n      timeout: 1200\n' > "$TMPV"
+render -f "$TMPV"
+rc_is "renders" 0
+check "1000000 numeric" "1000000" "$(inspect 'osui_env("LLM_CHAT_TIMEOUT_MS")')"
+absent "never in exponent form" "e+" "$(inspect 'osui_env("LLM_CHAT_TIMEOUT_MS")')"
+for big in 2147483648 99999999999999999999; do
+  echo "NEGATIVE TWIN — $big is above Node's timer maximum: fails even with litellm disabled (string and number)"
+  render --set-string "osUI.llmChatTimeoutMs=$big" --set litellm.enabled=false
+  rc_is "fails (string)" 1
+  check "names the cap" "at most 2147483647" "$out"
+  printf 'osUI:\n  llmChatTimeoutMs: %s\nlitellm:\n  enabled: false\n' "$big" > "$TMPV"
+  render -f "$TMPV"
+  rc_is "fails (YAML number)" 1
+  check "names the cap" "at most 2147483647" "$out"
+done
 echo "NEGATIVE TWIN — longer than LiteLLM's router timeout (120 s) fails the render, naming the value to raise"
 render --set osUI.llmChatTimeoutMs=600000
 rc_is "fails" 1

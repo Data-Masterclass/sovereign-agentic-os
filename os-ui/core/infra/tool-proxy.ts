@@ -468,8 +468,15 @@ const DROP_RESPONSE_HEADERS = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
-/** The content codings fetch() decodes before handing us the body. */
-const FETCH_DECODED_CODINGS = new Set(['gzip', 'x-gzip', 'deflate', 'br', 'zstd']);
+/**
+ * The content codings fetch() decodes before handing us the body. NOT zstd: the os-ui image runs
+ * Node 22.13.1 (images/base/os-ui/Dockerfile), whose undici passes zstd through still compressed.
+ * The proxy also asks upstreams for exactly these codings (UPSTREAM_ACCEPT_ENCODING), so a zstd
+ * body cannot arrive in the first place.
+ */
+const FETCH_DECODED_CODINGS = new Set(['gzip', 'x-gzip', 'deflate', 'br']);
+/** The Accept-Encoding every upstream request carries: only codings fetch() decodes. */
+export const UPSTREAM_ACCEPT_ENCODING = 'gzip, deflate, br';
 
 /** True when fetch() already decoded the body, so the encoding + length headers no longer apply. */
 export function bodyWasDecoded(contentEncoding: string | null): boolean {
@@ -562,6 +569,10 @@ export function buildUpstreamHeaders(args: {
     }
     h.set(name, value);
   }
+
+  // Only codings fetch() decodes: the browser's own list (zstd in Chrome) would reach the upstream
+  // otherwise, and a body fetch cannot decode would be sent on without its Content-Encoding.
+  h.set('accept-encoding', UPSTREAM_ACCEPT_ENCODING);
 
   // Forwarded chain so the tool can build correct absolute URLs behind the prefix.
   h.set('x-forwarded-proto', proto);

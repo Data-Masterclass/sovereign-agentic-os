@@ -2665,7 +2665,7 @@ osUI:
   # How long os-ui waits for ONE model call (the assistant, agent runs, Build stages) before it
   # aborts it: env LLM_CHAT_TIMEOUT_MS in os-ui AND os-ui-worker. Empty ⇒ the code defaults
   # (240 000 ms for agent/assistant model calls, 90 000 ms for the legacy Ask routes). A whole
-  # number of milliseconds above 0, or the render fails. Raise it for SLOW models (a CPU-only
+  # number of milliseconds from 1 to 2147483647 (Node's timer maximum), or the render fails. Raise it for SLOW models (a CPU-only
   # Ollama can take minutes for a first token). Two other timers sit in the same path and cut
   # first if they are lower, so raise them together (docs/components/litellm.md, "Timeouts"):
   #   - LiteLLM's router timeout, litellm.proxy_config.router_settings.timeout (seconds, 120 by

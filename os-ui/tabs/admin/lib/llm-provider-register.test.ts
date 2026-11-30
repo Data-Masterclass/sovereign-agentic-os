@@ -77,7 +77,7 @@ test('NEGATIVE TWIN — blank limits send no limit keys; a bad limit is refused 
   await registerProviderModel({ ...base, model: 'gemma3:4b', maxInputTokens: '', maxOutputTokens: null }, io);
   const info = modelInfo(calls[0]);
   for (const k of ['max_input_tokens', 'max_output_tokens', 'max_tokens']) assert.equal(k in info, false, k);
-  for (const bad of ['0', '-1', '1.5', 'lots']) {
+  for (const bad of ['0', '-1', '1.5', 'lots', '1e300', 1e300, '9007199254740993']) {
     const r = await registerProviderModel({ ...base, model: 'gemma3:4b', maxInputTokens: bad }, io);
     assert.equal(r.ok, false, bad);
     if (!r.ok) assert.equal(r.status, 400);

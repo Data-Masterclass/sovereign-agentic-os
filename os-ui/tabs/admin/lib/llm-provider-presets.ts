@@ -74,7 +74,7 @@ export function providerForMode(p: Preset, mode: 'chat' | 'embedding' | undefine
 export function tokenLimit(v: unknown, label: string): number | undefined {
   if (v === undefined || v === null || v === '') return undefined;
   const n = Number(v);
-  if (!Number.isInteger(n) || n <= 0) throw bad(`${label} must be a whole number of tokens above 0`);
+  if (!Number.isSafeInteger(n) || n <= 0) throw bad(`${label} must be a whole number of tokens above 0`);
   return n;
 }
 
