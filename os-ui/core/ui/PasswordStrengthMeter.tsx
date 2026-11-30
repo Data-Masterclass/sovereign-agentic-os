@@ -17,7 +17,8 @@
 import { assessPasswordStrength } from '@core/kernel/password-strength';
 import { useTranslations } from '@core/i18n/client';
 
-const FILL_COLORS = ['#c0392b', '#e06a2a', '#c8a24a', '#2aa39b', '#2aa39b'];
+// Weak → strong; the two upper steps follow the brand tokens (configurable branding).
+const FILL_COLORS = ['#c0392b', '#e06a2a', 'var(--gold)', 'var(--teal-on-dark)', 'var(--teal-on-dark)'];
 
 export function PasswordStrengthMeter({ password, username }: { password: string; username: string }) {
   const t = useTranslations('common');

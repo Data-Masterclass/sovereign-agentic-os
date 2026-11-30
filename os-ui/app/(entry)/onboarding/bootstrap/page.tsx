@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import { useServerMessage, useTranslations } from '@core/i18n/client';
+import { BrandAttribution, BrandMark, useBrand } from '@core/ui/BrandProvider';
 import { assessPasswordStrength } from '@core/kernel/password-strength';
 import { PasswordStrengthMeter } from '@core/ui/PasswordStrengthMeter';
 
@@ -15,6 +16,7 @@ import { PasswordStrengthMeter } from '@core/ui/PasswordStrengthMeter';
 
 export default function BootstrapPage() {
   const t = useTranslations('home');
+  const brand = useBrand();
   const msg = useServerMessage();
   const [username, setUsername] = useState('admin');
   const [name, setName] = useState('');
@@ -88,8 +90,13 @@ export default function BootstrapPage() {
   return (
     <div className="signin-wrap">
       <div className="signin-card auth-card-wide">
+        {/* A custom logo (sanitised, sandboxed, only ever an <img src>) above the wordmark. */}
+        {brand.hasLogo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="signin-logo" src="/brand/logo.svg" alt="" width={44} height={44} />
+        ) : null}
         <div className="signin-brand">
-          Sovereign <span className="accent">Agentic</span> OS
+          <BrandMark />
         </div>
 
         <div className="signin-sub" style={{ marginTop: 8 }}>
@@ -186,6 +193,7 @@ export default function BootstrapPage() {
             {busy ? <span className="spin" /> : invited ? t('bootstrap.submitInvited') : t('bootstrap.submit')}
           </button>
         </form>
+        <BrandAttribution />
       </div>
     </div>
   );

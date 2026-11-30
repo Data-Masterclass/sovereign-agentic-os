@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server';
 import { serveMcp, serveMcpStream } from '@core/mcp/http';
 import { isMcpTab, toolsForTab, MCP_SERVER_INFO } from '@core/mcp/server';
+import { currentBrand } from '@core/kernel/branding';
 import { resourcesForTab, templatesForTab } from '@core/mcp/resources';
 import { promptsForTab } from '@core/mcp/prompts';
 import { buildInstructions } from '@core/mcp/instructions';
@@ -34,7 +35,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ tab: string }>
     prompts: promptsForTab(tab),
     serverInfo: {
       name: `sovereign-agentic-os-${tab}`,
-      title: `Sovereign Agentic OS — ${tabTitle(tab)}`,
+      title: `${currentBrand().productName} — ${tabTitle(tab)}`,
       version: MCP_SERVER_INFO.version,
     },
     // The tab brief + the shared governance core (roles + whoami-first + discover).

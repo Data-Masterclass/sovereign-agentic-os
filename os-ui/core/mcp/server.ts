@@ -25,6 +25,7 @@ import {
 } from '@core/mcp/resources';
 import { PROMPTS, renderPrompt, promptsForTab, promptAllowed, type McpPrompt } from '@core/mcp/prompts';
 import { buildInstructions } from '@core/mcp/instructions';
+import { currentBrand } from '@core/kernel/branding';
 import {
   COMPACT_LIST_TOOLS, LOAD_TOOLSET_TOOL, TOOLSETS, compactList, loadToolset, loadedToolsets, pagingArgs, toolsetOf, withListPaging,
 } from '@core/mcp/fast-surface';
@@ -53,6 +54,11 @@ export const MCP_SERVER_INFO = {
   // MCP serverInfo needs a string; an unset build version is said, not invented (WP-05).
   version: config.osVersion || 'unknown',
 } as const;
+
+/** serverInfo with the configured product name as the human-facing `title` (`name` is a fixed id). */
+export function mcpServerInfo(): { name: string; title: string; version: string } {
+  return { ...MCP_SERVER_INFO, title: currentBrand().productName };
+}
 
 export type JsonSchema = {
   type: 'object';
@@ -477,7 +483,7 @@ export async function handleRpc(
           resources: {},
           prompts: { listChanged: false },
         },
-        serverInfo: opts.serverInfo ?? MCP_SERVER_INFO,
+        serverInfo: opts.serverInfo ?? mcpServerInfo(),
         // Instructions ALWAYS present — orientation reaches the model before any
         // call. A per-tab endpoint passes its own; the overarching one defaults
         // to the full orientation.

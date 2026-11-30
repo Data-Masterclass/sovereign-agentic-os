@@ -4,6 +4,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { CONSENT_PAGE_HEADERS } from '@core/auth/consent-headers';
 import { currentUser, type CurrentUser } from '@core/kernel/auth';
+import { currentBrand } from '@core/kernel/branding';
 import { validateAuthorizeRequest, issueCode, getClient, issuer, OAuthError, type AuthorizeRequest } from '@core/mcp/oauth';
 
 export const dynamic = 'force-dynamic';
@@ -34,10 +35,16 @@ function errorPage(e: unknown): NextResponse {
   });
 }
 
+/** The product as it reads in the consent sentence (configurable branding), HTML-escaped. */
+function brandPhrase(): string {
+  const name = currentBrand().productName;
+  return name === 'Sovereign Agentic OS' ? 'the Sovereign Agentic OS' : esc(name);
+}
+
 function page(inner: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect · Sovereign Agentic OS</title>
+<title>Connect · ${esc(currentBrand().productName)}</title>
 <style>
   :root{color-scheme:light}
   *{box-sizing:border-box}
@@ -85,7 +92,7 @@ async function consentPage(v: AuthorizeRequest, user: CurrentUser): Promise<stri
     .join('');
   return page(`
     <h1>Connect ${clientName} to your OS</h1>
-    <p class="muted">${clientName} is requesting access to the Sovereign Agentic OS on your behalf.</p>
+    <p class="muted">${clientName} is requesting access to ${brandPhrase()} on your behalf.</p>
     <div class="who">
       <span class="name">${esc(user.name)}</span>
       <span class="role">Signed in as <strong>${esc(user.id)}</strong> · role <strong>${esc(user.role)}</strong></span>

@@ -6,6 +6,8 @@ import type { McpTab } from '@core/mcp/server';
 import { loadTabContext, tabTitle } from '@core/tabs-meta/context';
 import { TAB_GROUPS, TAB_FEATURES, type TabGroup } from '@core/kernel/tabs';
 import { ACCOUNT_ITEMS } from '@core/ui/account-menu';
+import { currentBrand } from '@core/kernel/branding';
+import { DEFAULT_PRODUCT_NAME } from '@core/kernel/branding-model';
 
 /**
  * The MCP `initialize.instructions` composer — the ONE channel that reaches the
@@ -66,8 +68,18 @@ RULES: use ONLY these OS tools for OS artifacts — never fabricate ids, never i
  * governance core (so a per-tab lens still carries the whole rule set).
  */
 export function buildInstructions(tab?: McpTab): string {
-  if (!tab) return OVERVIEW;
+  if (!tab) return brandInstructions(OVERVIEW);
   const brief = loadTabContext(tab).trim();
   const header = brief ? brief : `# ${tabTitle(tab)} — Sovereign Agentic OS MCP (per-tab lens)`;
-  return `${header}\n\n${GOVERNANCE_CORE}`;
+  return brandInstructions(`${header}\n\n${GOVERNANCE_CORE}`);
+}
+
+/**
+ * Configurable branding: the human-facing product name in the instructions text is the configured one.
+ * Only the NAME changes — tool names, URIs (`sovereign-os://…`) and `serverInfo.name` stay fixed ids.
+ */
+export function brandInstructions(text: string): string {
+  const name = currentBrand().productName;
+  if (name === DEFAULT_PRODUCT_NAME) return text;
+  return text.replaceAll('the SOVEREIGN AGENTIC OS', name).replaceAll('SOVEREIGN AGENTIC OS', name).replaceAll('the Sovereign Agentic OS', name).replaceAll('Sovereign Agentic OS', name);
 }

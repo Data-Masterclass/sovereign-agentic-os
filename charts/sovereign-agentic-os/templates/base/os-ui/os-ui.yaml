@@ -161,6 +161,11 @@ spec:
       {{- include "soa.selectorLabels" (dict "ctx" . "component" "os-ui") | nindent 6 }}
   template:
     metadata:
+      {{- /* Configurable branding: roll the pod when the mounted brand changes (nothing on a default install). */}}
+      {{- with include "soa.osUI.branding.checksum" . }}
+      annotations:
+        checksum/branding: {{ . }}
+      {{- end }}
       labels:
         {{- include "soa.labels" . | nindent 8 }}
         {{- include "soa.selectorLabels" (dict "ctx" . "component" "os-ui") | nindent 8 }}
@@ -248,8 +253,13 @@ spec:
             periodSeconds: 20
           resources:
             {{- toYaml $u.resources | nindent 12 }}
-          {{- if $dpg.enabled }}
+          {{- $brandOn := include "soa.osUI.branding.on" . }}
+          {{- if or $dpg.enabled $brandOn }}
           volumeMounts:
+          {{- end }}
+          {{- /* Configurable branding: /etc/os-branding, read-only (nothing on a default install). */}}
+          {{- with include "soa.osUI.branding.mounts" . }}{{ . | trim | nindent 12 }}{{- end }}
+          {{- if $dpg.enabled }}
             - name: os-repos
               mountPath: /repos
             {{- with include "soa.gitBackupOsUiMounts" . }}{{ . | nindent 12 }}{{- end }}
@@ -336,6 +346,10 @@ spec:
         {{- with include "soa.gitBackupVolumes" . }}{{ . | nindent 8 }}{{- end }}
         {{- with include "soa.osUI.appToken.volumes" . }}{{ . | nindent 8 }}{{- end }}
           {{- end }}
+      {{- if and (not $dpg.enabled) (include "soa.osUI.branding.on" .) }}
+      volumes:
+      {{- end }}
+      {{- with include "soa.osUI.branding.volumes" . }}{{ . | trim | nindent 8 }}{{- end }}
 ---
 apiVersion: v1
 kind: Service

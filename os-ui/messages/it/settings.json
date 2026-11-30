@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Tema",
-    "body": "<strong>Chiaro</strong> è il predefinito: un’area dei contenuti bianca con testo nero e oro. <strong>Scuro</strong> ripristina la palette del marchio Sovereign Agentic (oro <code>#c8a24a</code> su <code>#0c0b0d</code>). La navigazione resta scura in entrambe le modalità. La tua scelta viene salvata su questo dispositivo.",
+    "body": "<strong>Chiaro</strong> è il predefinito: un’area dei contenuti bianca con testo nero e oro. <strong>Scuro</strong> ripristina la palette del marchio {product}. La navigazione resta scura in entrambe le modalità. La tua scelta viene salvata su questo dispositivo.",
     "light": "Chiaro",
     "dark": "Scuro",
     "default": "predefinito"
@@ -57,7 +57,7 @@
     "identityOnly": "Sa chi sei"
   },
   "appConsent": {
-    "pageTitle": "Autorizza app · Sovereign Agentic OS",
+    "pageTitle": "Autorizza app · {product}",
     "title": "Autorizzare {app} ad agire a tuo nome?",
     "subtitle": "Dominio {domain} · {env}",
     "envDev": "Dev",

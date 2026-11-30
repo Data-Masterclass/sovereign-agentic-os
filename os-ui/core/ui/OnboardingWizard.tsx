@@ -11,6 +11,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useBrand } from '@core/ui/BrandProvider';
 
 type Role = 'creator' | 'builder' | 'domain_admin' | 'admin';
 
@@ -36,6 +37,7 @@ const GOLDEN_PATHS = [
 
 export default function OnboardingWizard({ user, onDone }: OnboardingWizardProps) {
   const [step, setStep] = useState(0);
+  const brand = useBrand();
   const total = 4;
 
   const finish = useCallback(() => onDone(), [onDone]);
@@ -64,7 +66,7 @@ export default function OnboardingWizard({ user, onDone }: OnboardingWizardProps
               <div className="wiz-eyebrow">Welcome</div>
               <h2 className="wiz-title">Hello, {user.name}</h2>
               <p className="wiz-text">
-                This is your governed workspace on the Sovereign Agentic OS — a calm, central place
+                This is your governed workspace on {brand.custom ? brand.productName : 'the Sovereign Agentic OS'} — a calm, central place
                 to create, store, and use your data, agents, and dashboards.
               </p>
             </>

@@ -35,14 +35,14 @@
     "codexS4": "<strong>Całkowicie zamknij Codex (⌘Q)</strong> i otwórz go ponownie — to konieczne, by Codex odczytał token. Następnie uruchom <mono>{cmd}</mono> w nowej rozmowie, aby potwierdzić, że <mono>{server}</mono> jest aktywny.",
     "detailsSummary": "Pełna konfiguracja, weryfikacja i rozwiązywanie problemów",
     "verify": "<strong>Sprawdź w Terminalu</strong> — uruchom <mono>{cmd}</mono>. Wynik powinien pokazać <mono>enabled: true</mono>, <mono>transport: streamable_http</mono>, Twój adres URL endpointu oraz <mono>bearer_token_env_var: {envVar}</mono>.",
-    "test": "<strong>Przetestuj</strong> — w nowej rozmowie w Codex: <em>„Użyj Sovereign Agentic OS, aby mnie zidentyfikować i wyświetlić funkcje dostępne dla mojego konta.”</em> Codex zwróci Twoją delegowaną tożsamość, rolę, domeny i narzędzia.",
+    "test": "<strong>Przetestuj</strong> — w nowej rozmowie w Codex: <em>„Użyj {product}, aby mnie zidentyfikować i wyświetlić funkcje dostępne dla mojego konta.”</em> Codex zwróci Twoją delegowaną tożsamość, rolę, domeny i narzędzia.",
     "updating": "<strong>Aktualizacja tokenu</strong> — uruchom ponownie polecenie <mono>{cmd}</mono> z nowym tokenem, a potem całkowicie zamknij i otwórz Codex.",
     "afterRestart": "<strong>Po ponownym uruchomieniu Maca</strong> — macOS może wyczyścić zmienną launchctl. Jeśli Codex zgłosi błąd uwierzytelniania, powtórz krok 2 i uruchom ponownie Codex.",
     "troubleshooting": "<strong>Rozwiązywanie problemów</strong> — jeśli został dodany niepoprawnie, usuń go poleceniem <mono>{removeCmd}</mono> i powtórz kroki. Przy <mono>Unauthorized / HTTP 401</mono>: sprawdź, czy token jest ważny, ujęty w pojedyncze cudzysłowy, a zmienna ma dokładnie nazwę <mono>{envVar}</mono>; potem zamknij i otwórz Codex. <strong>Nie</strong> używaj <mono>{loginCmd}</mono> — OS korzysta z opisanej wyżej konfiguracji z osobistym tokenem bearer.",
     "security": "Bezpieczeństwo: wpisanie tokenu w Terminalu może zapisać go w historii powłoki — usuń potem ten wpis albo użyj zatwierdzonego menedżera sekretów swojej organizacji.",
     "step4Title": "4 · Połącz z ChatGPT",
     "chatgptS1": "Otwórz <strong>Settings</strong> → <strong>Connectors</strong> (włącz <em>Developer mode</em>, jeśli pojawi się prośba).",
-    "chatgptS2": "Kliknij <strong>Add custom connector</strong> i nadaj mu nazwę (np. „Sovereign OS”).",
+    "chatgptS2": "Kliknij <strong>Add custom connector</strong> i nadaj mu nazwę (np. „{shortName}”).",
     "chatgptS3": "Wklej adres URL endpointu jako <strong>MCP Server URL</strong>.",
     "chatgptS4": "Authentication → <strong>Access token / API key</strong> → wklej swój <strong>token osobisty</strong> z góry.",
     "chatgptS5": "Zapisz, a potem włącz go w narzędziach pola czatu. ChatGPT działa teraz jako Ty, w pełni nadzorowany.",
@@ -100,7 +100,7 @@
     "none": "Jeszcze nic.",
     "sections": {
       "official": {
-        "title": "Oficjalne — Sovereign Agentic OS",
+        "title": "Oficjalne — {product}",
         "subtitle": "Własne serwery MCP i API platformy — nadzorowana powierzchnia, którą importujesz raz, by sterować całym OS."
       },
       "stack": {
@@ -789,7 +789,10 @@
     "branding": {
       "title": "Branding",
       "displayNamePlaceholder": "nazwa wyświetlana",
-      "whiteLabel": "White label"
+      "whiteLabel": "White label",
+      "accent": "Kolor akcentu",
+      "locked": "Markę ustala operator (wartości Helm) i nie można jej tu zmienić.",
+      "hint": "Nazwa i kolor akcentu obowiązują na wszystkich stronach dla wszystkich; reszta palety jest z nich wyprowadzana."
     },
     "defaults": {
       "title": "Domyślne",
@@ -811,8 +814,7 @@
     },
     "localization": {
       "title": "Lokalizacja",
-      "locale": "Język",
-      "hint": "DE dla odbiorców Data Masterclass."
+      "locale": "Język"
     },
     "modelRoles": {
       "title": "Role modeli",
@@ -1275,7 +1277,7 @@
     },
     "passwordLabel": "Twoje hasło — każda zmiana kluczy wymaga go ponownie",
     "sheet": {
-      "title": "SOVEREIGN AGENTIC OS — KLUCZ ODZYSKIWANIA DANYCH UWIERZYTELNIAJĄCYCH POŁĄCZEŃ",
+      "title": "{product} — KLUCZ ODZYSKIWANIA DANYCH UWIERZYTELNIAJĄCYCH POŁĄCZEŃ",
       "installation": "Instalacja: {host}",
       "generated": "Wygenerowano: {at}",
       "keepOffline": "Przechowuj go offline (menedżer haseł, sejf). Jest pokazywany tylko raz i NIE jest zapisywany przez OS.",

@@ -57,7 +57,7 @@
 .conn-door:focus-visible::before { opacity: 0.9; }
 .conn-door:focus-visible { outline: 2px solid var(--door-accent, var(--gold)); outline-offset: 3px; }
 
-.conn-door--gold { --door-wash: rgba(200, 162, 74, 0.16); --door-line: var(--gold-line); --door-accent: var(--gold); }
+.conn-door--gold { --door-wash: color-mix(in srgb, var(--gold) 16%, transparent); --door-line: var(--gold-line); --door-accent: var(--gold); }
 .conn-door--teal { --door-wash: rgba(31, 143, 136, 0.15); --door-line: rgba(31, 143, 136, 0.4); --door-accent: var(--teal); }
 
 .conn-door-mark {

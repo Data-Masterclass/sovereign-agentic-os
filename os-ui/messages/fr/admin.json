@@ -35,14 +35,14 @@
     "codexS4": "<strong>Quitte complètement Codex (⌘Q)</strong> et rouvre-le — nécessaire pour que Codex prenne le jeton. Lance ensuite <mono>{cmd}</mono> dans une nouvelle conversation pour vérifier que <mono>{server}</mono> est actif.",
     "detailsSummary": "Configuration complète, vérification et dépannage",
     "verify": "<strong>Vérifier depuis le Terminal</strong> — lance <mono>{cmd}</mono>. Le résultat doit afficher <mono>enabled: true</mono>, <mono>transport: streamable_http</mono>, ton URL de point de terminaison et <mono>bearer_token_env_var: {envVar}</mono>.",
-    "test": "<strong>Tester</strong> — dans une nouvelle conversation Codex : <em>« Utilise Sovereign Agentic OS pour m’identifier et lister les capacités disponibles pour mon compte. »</em> Codex renvoie ton identité déléguée, ton rôle, tes domaines et tes outils.",
+    "test": "<strong>Tester</strong> — dans une nouvelle conversation Codex : <em>« Utilise {product} pour m’identifier et lister les capacités disponibles pour mon compte. »</em> Codex renvoie ton identité déléguée, ton rôle, tes domaines et tes outils.",
     "updating": "<strong>Mettre à jour le jeton</strong> — relance la commande <mono>{cmd}</mono> avec le nouveau jeton, puis quitte complètement Codex et rouvre-le.",
     "afterRestart": "<strong>Après un redémarrage de ton Mac</strong> — macOS peut effacer la variable launchctl. Si Codex signale une erreur d’authentification, refais l’étape 2 et redémarre Codex.",
     "troubleshooting": "<strong>Dépannage</strong> — s’il a été mal ajouté, supprime-le avec <mono>{removeCmd}</mono> et recommence les étapes. En cas de <mono>Unauthorized / HTTP 401</mono> : vérifie que le jeton est valide, entouré d’apostrophes simples, et que la variable s’appelle exactement <mono>{envVar}</mono> ; puis quitte et rouvre Codex. N’utilise <strong>pas</strong> <mono>{loginCmd}</mono> — l’OS utilise la configuration par jeton bearer personnel ci-dessus.",
     "security": "Sécurité : saisir le jeton dans le Terminal peut l’enregistrer dans l’historique du shell — efface cette entrée ensuite, ou utilise le gestionnaire de secrets approuvé par ton organisation.",
     "step4Title": "4 · Connexion depuis ChatGPT",
     "chatgptS1": "Ouvre <strong>Settings</strong> → <strong>Connectors</strong> (active le <em>Developer mode</em> si demandé).",
-    "chatgptS2": "Clique sur <strong>Add custom connector</strong> et donne-lui un nom (p. ex. « Sovereign OS »).",
+    "chatgptS2": "Clique sur <strong>Add custom connector</strong> et donne-lui un nom (p. ex. « {shortName} »).",
     "chatgptS3": "Colle l’URL du point de terminaison comme <strong>MCP Server URL</strong>.",
     "chatgptS4": "Authentication → <strong>Access token / API key</strong> → colle ton <strong>jeton personnel</strong> ci-dessus.",
     "chatgptS5": "Enregistre, puis active-le dans les outils de la zone de saisie du chat. ChatGPT travaille désormais en ton nom, entièrement gouverné.",
@@ -100,7 +100,7 @@
     "none": "Aucun pour l’instant.",
     "sections": {
       "official": {
-        "title": "Officiel — Sovereign Agentic OS",
+        "title": "Officiel — {product}",
         "subtitle": "Les serveurs MCP et API de plateforme du produit — la surface gouvernée que tu importes une fois pour piloter tout l’OS."
       },
       "stack": {
@@ -789,7 +789,10 @@
     "branding": {
       "title": "Image de marque",
       "displayNamePlaceholder": "nom affiché",
-      "whiteLabel": "Marque blanche"
+      "whiteLabel": "Marque blanche",
+      "accent": "Couleur d'accent",
+      "locked": "La marque est fixée par l'opérateur (valeurs Helm) et ne peut pas être modifiée ici.",
+      "hint": "Le nom et la couleur d'accent s'appliquent à toutes les pages pour tout le monde ; le reste de la palette en découle."
     },
     "defaults": {
       "title": "Valeurs par défaut",
@@ -811,8 +814,7 @@
     },
     "localization": {
       "title": "Localisation",
-      "locale": "Langue",
-      "hint": "DE pour le public de Data Masterclass."
+      "locale": "Langue"
     },
     "modelRoles": {
       "title": "Rôles de modèle",
@@ -1275,7 +1277,7 @@
     },
     "passwordLabel": "Ton mot de passe — chaque modification des clés le redemande",
     "sheet": {
-      "title": "SOVEREIGN AGENTIC OS — CLÉ DE RÉCUPÉRATION DES IDENTIFIANTS DE CONNEXION",
+      "title": "{product} — CLÉ DE RÉCUPÉRATION DES IDENTIFIANTS DE CONNEXION",
       "installation": "Installation : {host}",
       "generated": "Générée :     {at}",
       "keepOffline": "Conserve-la hors ligne (gestionnaire de mots de passe, coffre-fort). Elle n'est affichée qu'une fois et n'est PAS stockée par l'OS.",

@@ -37,6 +37,8 @@ import {
   type PersonalDataRule,
 } from '@core/policy/personal-data-rule';
 import { publishToolConsoles } from '@core/infra/tool-console-state';
+import { brandingLocked, publishTenantBranding } from '@core/kernel/branding';
+import { BRAND_LIMITS, isHex } from '@core/kernel/branding-model';
 
 export type Settings = {
   sso: { enabled: boolean; provider: string; issuerUrl: string; scim: boolean };
@@ -188,6 +190,9 @@ function publishRule(s: SettingsState): void {
   publishPersonalDataRule(s.settings.personalDataBeforeCompany, s.ruleKnown === true);
   // The tool-console switches too (core/infra/tool-console-state.ts): same "store has answered" flag.
   publishToolConsoles(s.settings.toolConsoles ?? {}, s.consolesKnown === true);
+  // The tenant's branding override (displayName, accent) — core/kernel/branding.ts applies it unless Helm
+  // `osUI.branding.locked` is set.
+  publishTenantBranding(s.settings.branding);
 }
 
 /**
@@ -371,6 +376,15 @@ export function updateSettings(patch: Partial<Settings> & Record<string, unknown
   // A privacy control is never set by accident: an unknown value is refused, not ignored.
   if ('personalDataBeforeCompany' in patch && !isPersonalDataRule(patch.personalDataBeforeCompany)) {
     throw fail('personalDataBeforeCompany must be one of: block, confirm, off', 400);
+  }
+  if ('branding' in patch) {
+    // Helm `osUI.branding.locked`: the operator fixed the brand; the tenant screen is read-only.
+    if (brandingLocked()) throw fail('The brand is fixed by the operator (Helm osUI.branding.locked) and cannot be changed here', 409);
+    const b = (patch.branding ?? {}) as Record<string, unknown>;
+    if (b.accent !== undefined && b.accent !== '' && !isHex(b.accent)) throw fail('branding.accent must be a #rrggbb colour', 400);
+    if (b.displayName !== undefined && (typeof b.displayName !== 'string' || b.displayName.length > BRAND_LIMITS.productName)) {
+      throw fail(`branding.displayName must be text of at most ${BRAND_LIMITS.productName} characters`, 400);
+    }
   }
   if ('toolConsoles' in patch) {
     throw fail('Tool consoles are switched one at a time in Platform → Tool consoles (/api/platform-admin/tool-consoles), where each change is audited', 400);

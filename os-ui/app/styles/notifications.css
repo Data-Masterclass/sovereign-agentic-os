@@ -47,7 +47,7 @@
   justify-content: center;
   border-radius: 999px;
   background: var(--gold);
-  color: #1a1300; /* near-black on gold */
+  color: var(--on-gold-ink); /* near-black on gold */
   font-size: 10px;
   font-weight: 700;
   line-height: 1;

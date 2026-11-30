@@ -35,14 +35,14 @@
     "codexS4": "<strong>Codex úplně ukonči (⌘Q)</strong> a znovu otevři — je to nutné, aby Codex token načetl. Pak v nové konverzaci spusť <mono>{cmd}</mono> a ověř, že <mono>{server}</mono> je aktivní.",
     "detailsSummary": "Úplné nastavení, ověření a řešení potíží",
     "verify": "<strong>Ověření v Terminálu</strong> — spusť <mono>{cmd}</mono>. Výsledek by měl ukázat <mono>enabled: true</mono>, <mono>transport: streamable_http</mono>, tvou URL endpointu a <mono>bearer_token_env_var: {envVar}</mono>.",
-    "test": "<strong>Vyzkoušej to</strong> — v nové konverzaci v Codexu: <em>„Použij Sovereign Agentic OS, identifikuj mě a vypiš funkce dostupné pro můj účet.“</em> Codex vrátí tvou delegovanou identitu, roli, domény a nástroje.",
+    "test": "<strong>Vyzkoušej to</strong> — v nové konverzaci v Codexu: <em>„Použij {product}, identifikuj mě a vypiš funkce dostupné pro můj účet.“</em> Codex vrátí tvou delegovanou identitu, roli, domény a nástroje.",
     "updating": "<strong>Aktualizace tokenu</strong> — spusť znovu příkaz <mono>{cmd}</mono> s novým tokenem, pak Codex úplně ukonči a znovu otevři.",
     "afterRestart": "<strong>Po restartu Macu</strong> — macOS může proměnnou launchctl vymazat. Pokud Codex hlásí chybu ověření, zopakuj krok 2 a Codex restartuj.",
     "troubleshooting": "<strong>Řešení potíží</strong> — pokud byl přidán chybně, odeber ho příkazem <mono>{removeCmd}</mono> a kroky zopakuj. Při <mono>Unauthorized / HTTP 401</mono>: ověř, že token je platný, uzavřený v jednoduchých uvozovkách a proměnná se jmenuje přesně <mono>{envVar}</mono>; pak Codex ukonči a znovu otevři. <strong>Nepoužívej</strong> <mono>{loginCmd}</mono> — OS používá výše popsané nastavení s osobním bearer tokenem.",
     "security": "Bezpečnost: zadání tokenu v Terminálu ho může uložit do historie shellu — tento záznam pak smaž, nebo použij schválený správce tajemství své organizace.",
     "step4Title": "4 · Připojení z ChatGPT",
     "chatgptS1": "Otevři <strong>Settings</strong> → <strong>Connectors</strong> (na vyžádání zapni <em>Developer mode</em>).",
-    "chatgptS2": "Klikni na <strong>Add custom connector</strong> a pojmenuj ho (např. „Sovereign OS“).",
+    "chatgptS2": "Klikni na <strong>Add custom connector</strong> a pojmenuj ho (např. „{shortName}“).",
     "chatgptS3": "Vlož URL endpointu jako <strong>MCP Server URL</strong>.",
     "chatgptS4": "Authentication → <strong>Access token / API key</strong> → vlož svůj <strong>osobní token</strong> z výše uvedeného pole.",
     "chatgptS5": "Ulož a pak ho zapni v nástrojích pole pro psaní zpráv. ChatGPT teď pracuje jako ty, plně pod governance.",
@@ -100,7 +100,7 @@
     "none": "Zatím nic.",
     "sections": {
       "official": {
-        "title": "Oficiální — Sovereign Agentic OS",
+        "title": "Oficiální — {product}",
         "subtitle": "Vlastní MCP servery a API platformy — řízené rozhraní, které jednou importuješ a ovládáš z něj celý OS."
       },
       "stack": {
@@ -789,7 +789,10 @@
     "branding": {
       "title": "Branding",
       "displayNamePlaceholder": "zobrazovaný název",
-      "whiteLabel": "White label"
+      "whiteLabel": "White label",
+      "accent": "Barva zvýraznění",
+      "locked": "Značku pevně nastavil provozovatel (hodnoty Helm) a zde ji nelze změnit.",
+      "hint": "Název a barva zvýraznění platí na všech stránkách pro všechny; zbytek palety se z nich odvozuje."
     },
     "defaults": {
       "title": "Výchozí hodnoty",
@@ -811,8 +814,7 @@
     },
     "localization": {
       "title": "Lokalizace",
-      "locale": "Jazyk",
-      "hint": "DE pro publikum Data Masterclass."
+      "locale": "Jazyk"
     },
     "modelRoles": {
       "title": "Role modelů",
@@ -1275,7 +1277,7 @@
     },
     "passwordLabel": "Tvoje heslo — každá změna klíčů si ho vyžádá znovu",
     "sheet": {
-      "title": "SOVEREIGN AGENTIC OS — KLÍČ PRO OBNOVENÍ PŘIHLAŠOVACÍCH ÚDAJŮ PŘIPOJENÍ",
+      "title": "{product} — KLÍČ PRO OBNOVENÍ PŘIHLAŠOVACÍCH ÚDAJŮ PŘIPOJENÍ",
       "installation": "Instalace:    {host}",
       "generated": "Vygenerováno: {at}",
       "keepOffline": "Uchovávej ho offline (správce hesel, trezor). Zobrazí se jen jednou a OS ho NEUKLÁDÁ.",

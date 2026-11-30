@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Theme",
-    "body": "<strong>Light</strong> is the default — a white content area with black and gold text. <strong>Dark</strong> restores the Sovereign Agentic brand palette (gold <code>#c8a24a</code> on <code>#0c0b0d</code>). The navigation stays dark in both modes. Your choice is saved on this device.",
+    "body": "<strong>Light</strong> is the default — a white content area with black and gold text. <strong>Dark</strong> restores the {product} brand palette. The navigation stays dark in both modes. Your choice is saved on this device.",
     "light": "Light",
     "dark": "Dark",
     "default": "default"
@@ -57,7 +57,7 @@
     "identityOnly": "Knows who you are"
   },
   "appConsent": {
-    "pageTitle": "Allow app · Sovereign Agentic OS",
+    "pageTitle": "Allow app · {product}",
     "title": "Allow {app} to act as you?",
     "subtitle": "Domain {domain} · {env}",
     "envDev": "Dev",

@@ -47,6 +47,8 @@ export function pageCspAppliesTo(pathname: string): boolean {
     pathname.startsWith('/tools/') ||
     pathname.startsWith('/oauth/') ||
     pathname.startsWith('/.well-known/') ||
+    // The brand SVG routes set their own, stricter sandbox CSP (core/kernel/branding.ts).
+    pathname.startsWith('/brand/') ||
     pathname.startsWith('/_next')
   );
 }

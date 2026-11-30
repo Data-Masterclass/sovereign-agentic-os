@@ -4,6 +4,8 @@
 import PageHeader from '@core/ui/PageHeader';
 import { byLicense, COMPONENTS, TRADEMARK_NOTE } from '@core/kernel/licenses';
 import { currentUser } from '@core/kernel/auth';
+import { currentBrand } from '@core/kernel/branding';
+import { ATTRIBUTION } from '@core/kernel/branding-model';
 
 // Server component: the About / Licenses page. Visible to all roles (moved from
 // the Admin group to the Entry group — license transparency is a public concern).
@@ -15,10 +17,18 @@ export default async function AboutPage() {
   // no role gate — all signed-in users can read the license list.
   await currentUser();
   const groups = byLicense();
+  // Configurable branding: About / Licenses and the NOTICE always render, and under a custom brand the page
+  // says what it is built on (TRADEMARKS.md, nominative use). Not configurable, not hideable.
+  const brand = currentBrand();
   return (
     <>
       <PageHeader title="About / Licenses" crumb="open-source components & their licenses" />
       <div className="content">
+        {brand.custom ? (
+          <p className="lead" data-testid="about-attribution">
+            <strong>{brand.productName}</strong> — {ATTRIBUTION}.
+          </p>
+        ) : null}
         <p className="lead">
           The core is licensed <strong>Apache-2.0</strong>; each bundled component keeps its own
           license, listed below across {COMPONENTS.length} components in {groups.length}{' '}

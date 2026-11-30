@@ -100,7 +100,11 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/oauth/') ||
     pathname.startsWith('/_next') ||
     pathname === '/icon.svg' ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    // Configurable branding: the logo/icon (sanitised SVG, own sandbox CSP) and the read-only brand.
+    // The sign-in page shows them before anyone signs in.
+    pathname.startsWith('/brand/') ||
+    pathname === '/api/branding'
   ) {
     return withCors(pass());
   }

@@ -18,7 +18,7 @@
   },
   "theme": {
     "title": "Design",
-    "body": "<strong>Hell</strong> ist der Standard – ein weißer Inhaltsbereich mit schwarzem und goldenem Text. <strong>Dunkel</strong> bringt die Markenfarben von Sovereign Agentic zurück (Gold <code>#c8a24a</code> auf <code>#0c0b0d</code>). Die Navigation bleibt in beiden Modi dunkel. Deine Wahl wird auf diesem Gerät gespeichert.",
+    "body": "<strong>Hell</strong> ist der Standard – ein weißer Inhaltsbereich mit schwarzem und goldenem Text. <strong>Dunkel</strong> bringt die Markenfarben von {product} zurück. Die Navigation bleibt in beiden Modi dunkel. Deine Wahl wird auf diesem Gerät gespeichert.",
     "light": "Hell",
     "dark": "Dunkel",
     "default": "Standard"
@@ -57,7 +57,7 @@
     "identityOnly": "Weiß, wer du bist"
   },
   "appConsent": {
-    "pageTitle": "App erlauben · Sovereign Agentic OS",
+    "pageTitle": "App erlauben · {product}",
     "title": "Darf {app} in deinem Namen handeln?",
     "subtitle": "Domäne {domain} · {env}",
     "envDev": "Dev",

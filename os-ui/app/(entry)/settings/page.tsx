@@ -13,6 +13,7 @@ import { config } from '@core/kernel/config';
 import { currentUser } from '@core/kernel/auth';
 import { roleAtLeast } from '@core/kernel/session';
 import { getTranslations } from '@core/i18n/server';
+import { currentBrand } from '@core/kernel/branding';
 import { appBuilderEnabled } from '@core/kernel/app-builder-flag';
 import AppPermissions from '@core/ui/AppPermissions';
 
@@ -104,7 +105,7 @@ export default async function SettingsPage() {
           <div className="row" style={{ alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 240 }}>
               <div style={{ fontWeight: 600 }}>{t('theme.title')}</div>
-              <div className="muted">{t.rich('theme.body', { strong, code })}</div>
+              <div className="muted">{t.rich('theme.body', { strong, code, product: currentBrand().productName })}</div>
             </div>
             <ThemeToggle />
           </div>

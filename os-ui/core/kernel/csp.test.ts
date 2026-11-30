@@ -53,3 +53,9 @@ test('middleware.ts sets the page CSP on its responses', () => {
   const finish = src.slice(src.indexOf('const finish ='), src.indexOf('const withCors ='));
   assert.match(finish, /res\.headers\.set\(k, v\)/);
 });
+
+test('the brand SVG routes keep their own sandbox CSP (the page CSP is not layered on them)', () => {
+  assert.equal(pageCspAppliesTo('/brand/logo.svg'), false);
+  assert.equal(pageCspAppliesTo('/brand/favicon.svg'), false);
+  assert.equal(pageCspAppliesTo('/branding-guide'), true);
+});

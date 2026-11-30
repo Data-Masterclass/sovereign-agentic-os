@@ -94,7 +94,7 @@
   font-size: 13px;
   cursor: pointer;
 }
-.hc-starter:hover { background: rgba(200, 162, 74, 0.2); border-color: var(--gold); }
+.hc-starter:hover { background: color-mix(in srgb, var(--gold) 20%, transparent); border-color: var(--gold); }
 
 .hc-msg { display: flex; flex-direction: column; gap: 6px; }
 .hc-user { align-items: flex-end; }
@@ -156,7 +156,7 @@
   cursor: pointer;
   border: 1px solid var(--gold-line);
 }
-.hc-run, .hc-send { background: var(--gold); color: #1a1813; border-color: var(--gold); }
+.hc-run, .hc-send { background: var(--gold); color: var(--on-gold-text, #1a1813); border-color: var(--gold); }
 .hc-run:hover:not(:disabled), .hc-send:hover:not(:disabled) { background: var(--gold-light); }
 .hc-cancel, .hc-retry, .hc-send.is-stop { background: transparent; color: var(--text-muted); border-color: var(--warm-border-strong); }
 .hc-run:disabled, .hc-cancel:disabled, .hc-send:disabled { opacity: 0.5; cursor: default; }
@@ -222,7 +222,7 @@
 
 /* "Connect your account" card: a call needed the user's own Notion / Microsoft / Google sign-in. */
 .hc-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
-.hc-connect-btn { display: inline-block; padding: 6px 12px; border-radius: 8px; background: var(--gold); color: #1a1813; text-decoration: none; font-weight: 600; }
+.hc-connect-btn { display: inline-block; padding: 6px 12px; border-radius: 8px; background: var(--gold); color: var(--on-gold-text, #1a1813); text-decoration: none; font-weight: 600; }
 .hc-connect-btn:hover { filter: brightness(1.05); }
 
 /* ---- Chat attachments (Home + the drawer): drop hint, attach button, chips ---- */

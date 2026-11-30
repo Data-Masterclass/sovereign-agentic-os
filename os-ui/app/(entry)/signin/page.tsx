@@ -8,12 +8,14 @@
 
 import { Suspense, useState } from 'react';
 import { useServerMessage, useTranslations } from '@core/i18n/client';
+import { BrandAttribution, BrandMark, useBrand } from '@core/ui/BrandProvider';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { cookieNotKept, sessionProblem } from '@core/auth/signin-session';
 
 function SignInForm() {
   const t = useTranslations('home');
+  const brand = useBrand();
   const msg = useServerMessage();
   const params = useSearchParams();
   // Same-origin paths only — never an absolute URL (`https://…`) or a
@@ -70,10 +72,16 @@ function SignInForm() {
   return (
     <div className="signin-wrap">
       <div className="signin-card">
+        {/* A custom logo (sanitised, sandboxed, only ever an <img src>) above the wordmark. */}
+        {brand.hasLogo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="signin-logo" src="/brand/logo.svg" alt="" width={44} height={44} />
+        ) : null}
         <div className="signin-brand">
-          Sovereign <span className="accent">Agentic</span> OS
+          <BrandMark />
         </div>
-        <div className="signin-sub">{t('signin.sub')}</div>
+        {/* The operator's login text (osUI.branding.loginText) replaces the built-in sub line. */}
+        <div className="signin-sub">{brand.loginText || t('signin.sub')}</div>
         <div className="signin-firstrun">
           {t.rich('signin.firstRun', { b: (c) => <strong>{c}</strong> })}
         </div>
@@ -109,6 +117,7 @@ function SignInForm() {
         <div className="auth-foot">
           <Link href="/recover">{t('signin.recover')}</Link>
         </div>
+        <BrandAttribution />
       </div>
     </div>
   );

@@ -32,6 +32,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations, useFormat } from '@core/i18n/client';
+import { useBrand } from '@core/ui/BrandProvider';
 
 type Field = { name: string; label: string; placeholder?: string; required: boolean };
 type ProviderInfo = { id: string; label: string; available: boolean; summary: string; config: Field[]; credential: Field | null; licence?: string };
@@ -119,9 +120,9 @@ function downloadText(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function recoverySheet(t: T, key: string, host: string) {
+function recoverySheet(t: T, key: string, host: string, product: string) {
   return [
-    t('encryption.sheet.title'),
+    t('encryption.sheet.title', { product: product.toUpperCase() }),
     '',
     t('encryption.sheet.installation', { host }),
     t('encryption.sheet.generated', { at: new Date().toISOString() }),
@@ -149,6 +150,7 @@ function printSheet(text: string, title: string) {
 /** Generate → show once → download / print → "I saved it". Used by the console and the wizard. */
 export function RecoveryKeyStep({ password, state, onChanged }: { password: string; state: View['recovery']['state']; onChanged: () => void }) {
   const t = useTranslations('admin');
+  const brand = useBrand();
   const tc = useTranslations('common');
   const [key, setKey] = useState('');
   const [saved, setSaved] = useState(false);
@@ -164,7 +166,7 @@ export function RecoveryKeyStep({ password, state, onChanged }: { password: stri
       onChanged();
     } catch (e) { setErr(errorText(t, e)); } finally { setBusy(''); }
   };
-  const sheet = key ? recoverySheet(t, key, typeof window !== 'undefined' ? window.location.host : '') : '';
+  const sheet = key ? recoverySheet(t, key, typeof window !== 'undefined' ? window.location.host : '', brand.productName) : '';
   return (
     <div>
       {err ? <div className="error">{err}</div> : null}
