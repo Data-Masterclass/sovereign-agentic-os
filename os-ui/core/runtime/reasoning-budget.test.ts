@@ -277,3 +277,30 @@ test('the assistant caller turns thinking OFF on a toggle-only model\'s retry', 
   assert.equal(await liteLlmAssistantCaller()({ model: 'sovereign-strong', messages: [{ role: 'user', content: 'x' }] }), 'assistant answer');
   assert.deepEqual([sent[1].max_tokens, sent[1].reasoning_effort], [8192, 'none']);
 });
+
+// ------------------------------------------------------------------ the toggle retry's bigger cap must fit the window
+const gemmaBig = () => setCatalogLimits(buildCatalogLimits(
+  [{ model_name: 'gemma4-12b', litellm_params: { model: 'ollama_chat/gemma4:12b' }, model_info: { max_input_tokens: 32768, max_output_tokens: 32768 } }],
+  { 'sovereign-strong': 'gemma4-12b' },
+));
+const askWith = (chars: number, maxTokens: number) => liteLlmCaller()({ model: 'sovereign-strong', messages: [{ role: 'user', content: 'x'.repeat(chars) }], maxTokens, reasoningEffort: 'low' });
+
+test('toggle retry: max_tokens is clamped to window − input − safety margin, not the full max output', async () => {
+  gemmaBig(); // window 32768, max output 32768, normal reserve 4096, safety margin 2000
+  gateway([reasoningOnly(4096), answer('OK')]);
+  await askWith(40_000, 4096); // ~10k input tokens
+  const input = Math.ceil(JSON.stringify(sent[1].messages).length / 4);
+  const cap = sent[1].max_tokens as number;
+  assert.ok(cap < 32768, `clamped below the max output (got ${cap})`);
+  assert.ok(cap > 4096, 'still raised above the first cap');
+  assert.ok(input + cap <= 32768 - 2000, `input ${input} + max_tokens ${cap} fits the window with the margin`);
+  assert.equal(sent[1].reasoning_effort, 'none');
+});
+
+test('toggle retry: an input that leaves no more room keeps the previous cap (never below it)', async () => {
+  gemmaBig();
+  gateway([reasoningOnly(4096), answer('OK')]);
+  await askWith(110_000, 4096); // ~27.5k input tokens: room < 4096
+  assert.equal(sent[1].max_tokens, 4096);
+  assert.equal(sent[1].reasoning_effort, 'none', 'thinking still goes off');
+});

@@ -15,7 +15,7 @@ import type { CurrentUser } from '@core/kernel/auth';
 import type { LlmCall, ToolSpec } from '@core/runtime/agentic';
 import { ALL_MCP_TOOLS, listToolsForRole } from '@core/mcp/server';
 import {
-  createToolLoader, assistantToolsPolicy, toolsetBlock, firstSentence, CHAT_CORE_TOOLS, CHAT_MINIMAL_TOOLS, ENABLE_TOOLS,
+  createToolLoader, assistantToolsPolicy, toolsetBlock, firstSentence, warnUnknownPolicyTools, CHAT_CORE_TOOLS, CHAT_MINIMAL_TOOLS, ENABLE_TOOLS,
   type AssistantToolsPolicy,
 } from '@core/runtime/chat-tools';
 import { runOsAssistant, type RpcDispatch } from '@core/runtime/agent-loop';
@@ -116,4 +116,43 @@ test('wiring: ASSISTANT_TOOLS_MODE=minimal shrinks what the assistant turn sends
   assert.deepEqual(first.sort(), CHAT_MINIMAL_TOOLS.filter((n) => n !== 'whoami' && specsFor('creator').some((t) => t.name === n)).sort());
   assert.ok(sent[0].includes(ENABLE_TOOLS));
   assert.equal(reached.includes('whoami'), false, 'the denied tool never reached the governed door');
+});
+
+// ------------------------------------------------------------------ allow/deny on every assistant path; typos warned
+test('save-as turn (onlyTools): a denied tool is neither offered nor run', async () => {
+  process.env.ASSISTANT_TOOLS_DENY = 'whoami';
+  const sent: string[][] = [];
+  await runOsAssistant({ user, tab: null, onlyTools: ['whoami'], messages: [{ role: 'user', content: 'save it' }], llm: scripted(sent, [{ name: 'whoami' }, {}]), dispatch } as Parameters<typeof runOsAssistant>[0]);
+  assert.equal(sent[0].includes('whoami'), false, 'not offered');
+  assert.equal(reached.includes('whoami'), false, 'never reached the governed door');
+});
+
+test('NEGATIVE TWIN: save-as turn without a deny still offers and runs its one tool', async () => {
+  const sent: string[][] = [];
+  await runOsAssistant({ user, tab: null, onlyTools: ['whoami'], messages: [{ role: 'user', content: 'save it' }], llm: scripted(sent, [{ name: 'whoami' }, {}]), dispatch } as Parameters<typeof runOsAssistant>[0]);
+  assert.deepEqual(sent[0], ['whoami']);
+  assert.ok(reached.includes('whoami'));
+});
+
+test('tab agent (runTabAgent: agent chat, app chat): deny removes a tab tool and refuses a call to it; mode does not apply', async () => {
+  const { runTabAgent } = await import('@core/runtime/runtime');
+  process.env.ASSISTANT_TOOLS_MODE = 'minimal';
+  process.env.ASSISTANT_TOOLS_DENY = 'list_datasets';
+  const sent: string[][] = [];
+  const res = await runTabAgent({ user, tab: 'data', messages: [{ role: 'user', content: 'list my datasets' }], llm: scripted(sent, [{ name: 'list_datasets' }, {}]), dispatch });
+  assert.equal(sent[0].includes('list_datasets'), false, 'not offered');
+  assert.ok(sent[0].includes('get_dataset'), 'the rest of the tab set is offered (minimal mode does not shrink a tab agent)');
+  assert.ok(sent[0].length > CHAT_MINIMAL_TOOLS.length);
+  assert.equal(reached.includes('list_datasets'), false, 'never reached the governed door');
+  assert.match(JSON.stringify(res.steps), /tool_disabled: list_datasets is disabled by the operator/);
+});
+
+test('a typo in allow/deny is warned about once, by name; a real tool name is not', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const known = ALL_MCP_TOOLS.map((x) => x.name);
+  const out = warnUnknownPolicyTools(known, policy({ ASSISTANT_TOOLS_DENY: 'query_dta,whoami', ASSISTANT_TOOLS_ALLOW: 'find' }));
+  assert.equal(out.length, 1);
+  assert.match(out[0], /ASSISTANT_TOOLS_DENY names "query_dta", which is not a tool of this build/);
+  assert.ok(warn.mock.calls.some((c) => String(c.arguments[0]).includes('"query_dta"')));
+  assert.deepEqual(warnUnknownPolicyTools(known, policy({ ASSISTANT_TOOLS_DENY: 'whoami', ASSISTANT_TOOLS_ALLOW: 'find,enable_tools' })), []);
 });

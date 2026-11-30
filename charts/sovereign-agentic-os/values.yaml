@@ -2494,9 +2494,12 @@ osUI:
   #         minimal (6 find/read tools, no tab tools up front, one-sentence descriptions, ~0.9k tokens)
   #         full    (every tool the role may use up front, ~44k+ tokens)
   #   allow: [tool, ...]  only these may be offered or loaded (empty = no limit)
-  #   deny:  [tool, ...]  never offered or loaded
-  # Applied AFTER the role filter: it only removes tools, never adds one a role may not use.
-  # `enable_tools` is mandatory (the only way to load a toolset) and is never removed.
+  #   deny:  [tool, ...]  never offered or loaded; a call to one is refused (tool_disabled)
+  # `mode` applies to the assistant (Home and in-tab chat) only. `allow`/`deny` apply to the
+  # assistant, its save-as turn, and the tab agents (agent chat, app chat), which otherwise keep
+  # their tab's fixed set; not to agent systems. Applied AFTER the role filter: they only remove
+  # tools, never add one a role may not use. `enable_tools` is mandatory (the only way to load a
+  # toolset) and is never removed. A name that is not a tool of this build is warned about at boot.
   #   assistant: { tools: { mode: minimal, deny: [delete, retire] } }
   assistant:
     tools:

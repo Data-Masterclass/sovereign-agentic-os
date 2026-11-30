@@ -66,6 +66,18 @@ export async function register(): Promise<void> {
     }
   }
 
+  // The assistant's tool-size policy (osUI.assistant.tools): a typo in ASSISTANT_TOOLS_ALLOW / _DENY is warned about
+  // once at boot, by name, instead of silently allowing or denying nothing (core/runtime/chat-tools.ts).
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    try {
+      const { warnUnknownPolicyTools } = await import('./core/runtime/chat-tools.ts');
+      const { ALL_MCP_TOOLS } = await import('./core/mcp/server.ts');
+      warnUnknownPolicyTools(ALL_MCP_TOOLS.map((t) => t.name));
+    } catch (e) {
+      console.warn('[assistant] could not check osUI.assistant.tools against the tool registry:', e);
+    }
+  }
+
   // LIFECYCLE (night 2, stream V): reserve the pin file's own subtree and register the per-kind
   // adapters. The kernel must never import a tab, so each tab's adapter registers itself HERE —
   // the one place in os-ui that is allowed to know both halves. Registration is pure (a Map
