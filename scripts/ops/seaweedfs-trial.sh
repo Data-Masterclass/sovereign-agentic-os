@@ -64,12 +64,21 @@ measure() { # measure <label>
   k top pod -l app.kubernetes.io/component=seaweedfs --containers 2>/dev/null || true
 }
 
+# proof <job> <timeout>: run one helm test Job and print its containers' logs (pass or fail). No `helm test --logs`:
+# Helm 4 also asks for "pod logs" of the filtered seaweedfs-trial-scripts ConfigMap hook and fails after the tests passed.
+proof() {
+  local rc=0
+  h test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name="$1" --timeout "$2" || rc=$?
+  k logs "job/$1" --all-containers --prefix --tail=-1 || echo "(no logs for job/$1)"
+  [ "$rc" = 0 ] || { echo "helm test $1 failed (exit $rc)"; exit "$rc"; }
+}
+
 measure "before the trial"
 say "proofs: helm test seaweedfs-trial (conformance, Polaris STS, Trino, pyiceberg)"
-h test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial --timeout 60m --logs
+proof seaweedfs-trial 60m
 measure "after the writes (growth)"
 say "cleanup: helm test seaweedfs-trial-cleanup (drop with purge, delete the trial catalog, empty the bucket)"
-h test "$RELEASE" -n "$NS" --filter name=seaweedfs-trial-scripts,name=seaweedfs-trial-cleanup --timeout 20m --logs
+proof seaweedfs-trial-cleanup 20m
 measure "after the deletes (garbage, before vacuum)"
 say "vacuum (weed shell volume.vacuum, threshold 0.01)"
 k exec deploy/seaweedfs -c seaweedfs -- sh -c 'printf "lock\nvolume.vacuum -garbageThreshold 0.01\nunlock\n" | weed shell -master=127.0.0.1:9333'
